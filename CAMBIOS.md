@@ -1141,8 +1141,7 @@ Barra propia `o_atlas_header_bar` (no se activa el `ControlPanel` de Odoo):
 Acción de servidor (`models/base.py`):
 
 ```python
-def atlas_open_related_record(self, field_name: str):
-    ...
+def atlas_open_related_record(self, field_name: str): ...
 ```
 
 - `many2one` → `ir.actions.act_window` al formulario del registro.

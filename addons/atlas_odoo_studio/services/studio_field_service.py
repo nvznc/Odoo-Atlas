@@ -379,9 +379,7 @@ class StudioFieldService(models.AbstractModel):
             except Exception:  # noqa: BLE001 - una opción corrupta no debe romper la paleta
                 options = []
             selection = [
-                [str(value), str(label)]
-                for value, label in options
-                if value not in (None, "")
+                [str(value), str(label)] for value, label in options if value not in (None, "")
             ]
         return {
             "id": field.id,

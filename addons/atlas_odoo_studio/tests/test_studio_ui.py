@@ -44,8 +44,7 @@ class TestStudioUI(HttpCase):
             login="atlas_ui",
             password="atlas_ui",
             groups=(
-                "base.group_user,base.group_partner_manager,"
-                "atlas_odoo_studio.group_studio_designer"
+                "base.group_user,base.group_partner_manager,atlas_odoo_studio.group_studio_designer"
             ),
         )
 
@@ -212,10 +211,12 @@ class TestStudioUI(HttpCase):
                             throw new Error(alert.textContent.trim());
                         }}
                         const studio = document.querySelector(".o_atlas_studio");
-                        return studio &&
-                            studio.querySelectorAll(".o_atlas_preview [data-atlas-field]").length > 1
-                            ? studio
-                            : null;
+                        const fields = studio
+                            ? studio.querySelectorAll(
+                                  ".o_atlas_preview [data-atlas-field]"
+                              )
+                            : [];
+                        return fields.length > 1 ? studio : null;
                     }}, "el editor no mostro suficientes campos");
 
                     const order = () =>

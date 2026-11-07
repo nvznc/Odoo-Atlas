@@ -64,4 +64,3 @@ class Base(models.AbstractModel):
             "view_mode": "list,form",
             "target": "current",
         }
-
