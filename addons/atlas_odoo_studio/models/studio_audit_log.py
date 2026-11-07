@@ -78,7 +78,11 @@ class StudioAuditLog(models.Model):
         details: dict[str, Any] | None = None,
     ) -> StudioAuditLog:
         """Crea un registro de auditoría con el contexto de la petición."""
-        if not self.env.user.has_group("atlas_odoo_studio.group_studio_designer"):
+        # El código interno con sudo puede auditar en otra compañía; los
+        # usuarios normales deben pertenecer al grupo diseñador.
+        if not self.env.su and not self.env.user.has_group(
+            "atlas_odoo_studio.group_studio_designer"
+        ):
             raise AccessError("No tiene permisos para escribir la auditoría.")
         customization_id = customization.id if customization else False
         operation_id = operation.id if operation else False

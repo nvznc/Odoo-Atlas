@@ -1,0 +1,125 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="atlas_odoo_studio.HeaderButtonDialog">
+        <Dialog size="'lg'" title="'Añadir botón a la cabecera'" contentClass="'o_atlas_header_button_dialog'">
+            <div class="o_atlas_dialog_hero">
+                <span class="o_atlas_dialog_hero_icon">
+                    <i class="fa" t-att-class="'fa ' + previewIcon"/>
+                </span>
+                <div class="o_atlas_dialog_hero_body">
+                    <div class="o_atlas_dialog_hero_title">Nuevo botón de cabecera</div>
+                    <div class="o_atlas_dialog_hero_meta">
+                        <span>Modelo <strong t-esc="modelLabel"/></span>
+                        <span class="o_atlas_dialog_dot">·</span>
+                        <span>Abre los registros relacionados del campo elegido.</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="o_atlas_dialog_error" t-if="state.error">
+                <i class="fa fa-exclamation-circle"/>
+                <span t-esc="state.error"/>
+            </div>
+
+            <form class="o_atlas_dialog_form o_atlas_header_button_form" t-on-submit.prevent="confirm">
+                <div class="o_atlas_dialog_grid">
+                    <label class="o_atlas_dialog_field">
+                        <span>Etiqueta del botón</span>
+                        <input class="o_atlas_dialog_input" t-model="state.label"
+                               placeholder="Ej. Operaciones" autofocus="autofocus" required="required"/>
+                        <small>Es el texto que se mostrará bajo el contador.</small>
+                    </label>
+
+                    <label class="o_atlas_dialog_field">
+                        <span>Aspecto</span>
+                        <select class="o_atlas_dialog_input" t-model="state.aspect">
+                            <option t-foreach="aspects" t-as="aspect" t-key="aspect.value"
+                                    t-att-value="aspect.value">
+                                <t t-esc="aspect.label"/>
+                            </option>
+                        </select>
+                        <small>Estilo visual del botón dentro de Odoo.</small>
+                    </label>
+                </div>
+
+                <div class="o_atlas_dialog_field o_atlas_dialog_field_full">
+                    <span>Icono</span>
+                    <div class="o_atlas_icon_search">
+                        <i class="fa fa-search"/>
+                        <input class="o_atlas_dialog_input" type="search"
+                               t-model="state.iconSearch" placeholder="Buscar icono (cohete, documento…)"/>
+                    </div>
+                    <div class="o_atlas_icon_grid">
+                        <button type="button" t-foreach="icons" t-as="item" t-key="item.icon"
+                                t-att-class="state.icon === item.icon
+                                    ? 'o_atlas_icon_choice o_active'
+                                    : 'o_atlas_icon_choice'"
+                                t-att-title="item.label"
+                                t-on-click="() => this.selectIcon(item.icon)">
+                            <i class="fa" t-att-class="'fa ' + item.icon"/>
+                        </button>
+                        <div class="o_atlas_icon_empty" t-if="!icons.length">
+                            Ningún icono coincide con la búsqueda.
+                        </div>
+                    </div>
+                </div>
+
+                <div class="o_atlas_dialog_field o_atlas_dialog_field_full">
+                    <span>Campo relacional</span>
+                    <div class="o_atlas_field_search">
+                        <i class="fa fa-search"/>
+                        <input class="o_atlas_dialog_input" type="search"
+                               t-model="state.fieldSearch" placeholder="Buscar campo por nombre o modelo…"/>
+                    </div>
+                    <select class="o_atlas_dialog_input" t-model="state.fieldName" required="required">
+                        <option value="">Selecciona un campo relacional…</option>
+                        <optgroup t-foreach="fieldGroups" t-as="group" t-key="group.key"
+                                  t-att-label="group.label">
+                            <option t-foreach="group.fields" t-as="field" t-key="field.name"
+                                    t-att-value="field.name">
+                                <t t-esc="field.string"/> (<t t-esc="field.name"/>)
+                                <t t-if="field.relation"> · <t t-esc="field.relation"/></t>
+                            </option>
+                        </optgroup>
+                    </select>
+                    <small>
+                        Se abre el formulario del registro (many2one) o la lista de registros
+                        relacionados (one2many / many2many).
+                    </small>
+                </div>
+
+                <div class="o_atlas_header_preview">
+                    <span class="o_atlas_header_preview_caption">Vista previa</span>
+                    <div class="o_atlas_header_preview_row">
+                        <div t-att-class="'o_atlas_header_button o_atlas_header_button_' + state.aspect">
+                            <span class="o_atlas_header_button_icon">
+                                <i class="fa fa-fw" t-att-class="'fa fa-fw ' + previewIcon"/>
+                            </span>
+                            <span class="o_atlas_header_button_info">
+                                <span class="o_atlas_header_button_value" t-esc="previewValue"/>
+                                <span class="o_atlas_header_button_label" t-esc="previewLabel"/>
+                            </span>
+                        </div>
+                        <span class="o_atlas_header_preview_meta">
+                            Aspecto: <strong t-esc="previewAspectLabel"/>
+                        </span>
+                    </div>
+                </div>
+            </form>
+
+            <t t-set-slot="footer">
+                <button type="button" class="btn btn-secondary" t-on-click="() => props.close()">
+                    Cancelar
+                </button>
+                <button type="button" class="btn btn-primary" t-att-disabled="confirmDisabled"
+                        t-on-click="confirm">
+                    <i class="fa fa-circle-o-notch fa-spin" t-if="state.busy"/>
+                    <i class="fa fa-plus" t-else=""/>
+                    <span t-esc="state.busy ? 'Añadiendo…' : 'Añadir botón'"/>
+                </button>
+            </t>
+        </Dialog>
+    </t>
+
+</templates>

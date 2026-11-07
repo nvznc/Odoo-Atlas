@@ -144,6 +144,11 @@ class TestStudioMetadata(TransactionCase):
         record = self.env["ir.model.fields"].browse(field["id"])
         self.assertEqual(record.ttype, "selection")
         self.assertEqual(len(record.selection_ids), 2)
+        # El cliente recibe las opciones para poder compilar la vista real.
+        self.assertEqual(
+            [tuple(option) for option in field["selection"]],
+            [("draft", "Borrador"), ("done", "Hecho")],
+        )
 
     def test_invalid_on_delete_is_rejected(self):
         result = self._create_model()

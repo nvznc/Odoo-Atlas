@@ -981,4 +981,232 @@ canónico existente.
    legacy sin `studio_company_id`.
 4. **Media:** cerrar S13-S16 (refactor de métodos largos, validaciones mutables
    y cobertura adicional).
-5. Añadir un `README.md` específico del addon con instalación y capturas.
+5. Añadir un `README.md` específico del addon con instalación y capturas
+   (**resuelto** en la sección 15).
+
+---
+
+## 15. Addon Atlas-Odoo-Studio — previsualización real, arrastrar y soltar y smart buttons (2026-11-07)
+
+Actualización funcional del addon `atlas_odoo_studio` sobre la versión publicada
+el 2026-10-26. El repositorio contenía el MVP; en esta iteración se incorpora el
+trabajo posterior del editor: previsualización con los renderers reales de
+Odoo, arrastrar y soltar, creación de campos y modelos desde el lienzo, soporte
+de vistas de búsqueda y gestión de los botones de cabecera del formulario.
+
+- **Fecha:** 2026-11-07
+- **Rama:** `main`
+- **Alcance:** 12 archivos modificados (**+4609 / −672**) y 10 archivos nuevos,
+  todos dentro de `addons/atlas_odoo_studio/`.
+- **Estado:** suite del addon **56/56 OK** (20 metadatos + 22 vistas + 5 acción de
+  smart buttons + 9 UI con navegador real).
+
+### 15.1 Resumen ejecutivo
+
+1. El editor ya no depende de una previsualización aproximada: compila el XML
+   con los renderers reales de Odoo (`form`, `list`, `kanban`), mantiene una
+   previsualización propia de respaldo y añade un modo **Estructura**.
+2. Se implementó **arrastrar y soltar** por eventos de puntero: tipos de campo
+   desde la paleta, campos existentes, reordenación de columnas de lista y de
+   campos de kanban, con indicador de inserción y validación de destinos.
+3. Se añadieron diálogos para **crear campos** y **crear modelos (Apps)** desde
+   el propio editor, con nombres técnicos, selección, relaciones, widgets y
+   vista previa del XML.
+4. Se añadió soporte de **vistas de búsqueda** además de formulario, lista y
+   kanban.
+5. Se añadió la barra de **botones de cabecera**: todos los smart buttons en
+   solo lectura, creación de botones nuevos ligados a un campo relacional y
+   eliminación/reordenación de los creados por Studio.
+6. Se corrigieron varios defectos de integración con Odoo 19 CE: caché de
+   vistas, arch combinado con la propia extensión, metadatos de campos
+   recién creados y el centinela `new` de las URL de registro nuevo.
+
+### 15.2 Arquitectura del cliente (nuevos módulos OWL)
+
+El editor se separó en módulos pequeños en `static/src/js/`:
+
+| Archivo | Responsabilidad |
+|---|---|
+| `studio_arch.js` | Parser/serializador de XML, XPath absoluto, marcado de nodos (`data-atlas-node`), `applyOperation`, planificación de inserciones/movimientos, modelo del árbol, valores formateados. |
+| `studio_preview.js` / `.xml` | Componentes de previsualización propia (form, lista, kanban), render real de Odoo, árbol de estructura, lienzo, indicador de caída y barra de botones de cabecera. |
+| `studio_dnd.js` | Arrastre por puntero: fantasma, cálculo del destino y de la línea de inserción, arrastre desde la paleta y de nodos existentes. |
+| `studio_fields.js` | Catálogo de tipos de campo, plantillas de la paleta, nombres técnicos únicos, selección y sugerencias de widget. |
+| `studio_buttons.js` | Catálogo de iconos y aspectos, lectura/escritura de smart buttons, marcadores de botones creados por Studio y formato de valores `statinfo`. |
+| `studio_new_field_dialog.js` / `.xml` | Diálogo de creación de campos con vista previa del XML. |
+| `studio_header_button_dialog.js` / `.xml` | Diálogo de creación de botones de cabecera. |
+| `studio_action.js` / `.xml` | Editor principal: barra superior, panel de campos/modelos, lienzo, pestañas Propiedades/Operaciones/XML y ficha de botones. |
+| `studio_service.js` | Estado reactivo, carga/servido de datos, operaciones, historial, guardado, valores de previsualización y acciones de botones. |
+| `studio_systray.js` / `.xml` | Acceso desde el systray con modelo, vista, `resId` y contexto del registro actual. |
+
+### 15.3 Previsualización real y arch base
+
+Cambios en `services/studio_view_service.py`:
+
+- Nuevo `_load_view_payload()`: carga el arch **combinado sin la propia
+  extensión de Atlas**. Odoo CE no implementa el contexto
+  `studio_exclude_view_id` de Enterprise, así que la extensión se desactiva
+  temporalmente dentro de la misma transacción, se calcula el arch y se
+  restaura.
+- `get_editor_data()` devuelve ahora:
+  - `view_id` de la vista base,
+  - `view_fields`: todos los campos del modelo con los atributos que usa el
+    compilador de vistas,
+  - `related_models`: metadatos de los modelos relacionados, completados para
+    los x2many con subvista en línea.
+- Esto permite que el renderer real compile el arch base **más** las
+  operaciones pendientes de Atlas sin recibir referencias de campos sin
+  metadatos ni aplicar dos veces la extensión guardada.
+
+En el cliente:
+
+- Las operaciones se aplican sobre una copia del arch; el resultado marcado se
+  entrega al renderer real y el documento limpio se conserva para calcular
+  rutas y operaciones.
+- Se pueden ocultar los nodos `chatter` y los atributos `invisible` /
+  `column_invisible` desde la barra del lienzo.
+- Los valores de la previsualización se rellenan con `search_read` (muestra) o
+  con el registro abierto; `resId` se normaliza para no enviar `"new"`.
+
+### 15.4 Arrastrar y soltar
+
+`studio_dnd.js` implementa el arrastre con eventos de puntero (ratón, lápiz y
+táctil):
+
+- Tipos de campo de la paleta → contenedor válido del lienzo.
+- Campos existentes del panel izquierdo → formulario o vista actual.
+- Movimiento de un campo ya colocado: `remove_node` + `add_node` con una sola
+  entrada de historial.
+- Reordenación de columnas de lista arrastrando cabeceras.
+- Reordenación de campos de kanban.
+- Cálculo de la posición (`before`, `after`, `inside`), línea indicadora y
+  rechazo de destinos no válidos (hojas, nodos raíz, contenedores prohibidos).
+- Deshacer/rehacer cubre todas las operaciones generadas.
+
+### 15.5 Crear campos y modelos
+
+- Diálogo de campo: etiqueta, nombre técnico `x_*` único, tipo (incluye
+  selección y relaciones), relación y `on_delete`, opciones de selección,
+  moneda, widget, requerido y solo lectura.
+- El campo se crea en el servidor y el editor se recarga sin perder la
+  personalización.
+- Diálogo de modelo (App): `x_sr_*`, `x_name`, vistas form/list, acción, menú,
+  ACL y `x_company_id` con regla y defaults multi-compañía.
+- En `services/studio_field_service.py`, `get_fields()` y `_field_info()`
+  devuelven ahora `selection` y `store`. Sin las opciones, el renderer real no
+  podía pintar un campo de selección recién creado.
+
+### 15.6 Vistas de búsqueda
+
+`get_bootstrap()` incluye el tipo `search` y el editor lo trata como vista
+editable y previsualizable, además de `form`, `list` y `kanban`.
+
+### 15.7 Botones de cabecera (smart buttons)
+
+Barra propia `o_atlas_header_bar` (no se activa el `ControlPanel` de Odoo):
+
+- Lista **todos** los botones de `div[name='button_box']`, aunque en el
+  formulario real Odoo los envíe al desplegable «Más».
+- Los botones existentes son de **solo lectura**: no ejecutan su acción ni se
+  modifican; al seleccionarlos se muestra una ficha informativa con candado.
+- Botón **«+»** a la izquierda para crear un botón nuevo con:
+  - etiqueta,
+  - icono (catálogo con buscador),
+  - campo relacional agrupado por modelo y tipo,
+  - aspecto (clásico, primario, éxito, aviso, enlace),
+  - vista previa.
+- XML generado:
+
+  ```xml
+  <button class="oe_stat_button o_atlas_studio_button o_atlas_studio_button_bXXXX"
+          type="object" name="atlas_open_related_record"
+          icon="fa-tags" args="['combo_ids']">
+      <field name="combo_ids" widget="statinfo" string="Etiqueta"/>
+  </button>
+  ```
+
+- El botón se inserta **antes del primer botón** del `button_box`; si no existe
+  el contenedor, se crea `div.oe_button_box` dentro de la hoja. Así Odoo no lo
+  esconde en «Más».
+- Los botones creados se reconocen por las clases
+  `o_atlas_studio_button` y `o_atlas_studio_button_<marcador>`; los creados
+  antes del marcador se reconocen por `name="atlas_open_related_record"`,
+  campo y etiqueta.
+- Acciones sobre botones creados:
+  - **Eliminar botón**: quita la operación `add_node` que lo creó (con
+    `snapshot()` para deshacer); si no se localiza, genera `remove_node`.
+  - **Mostrar entre los primeros**: reescribe la operación para anclar el botón
+    antes del primer botón original.
+- Los botones originales siguen bloqueados.
+
+Acción de servidor (`models/base.py`):
+
+```python
+def atlas_open_related_record(self, field_name: str):
+    ...
+```
+
+- `many2one` → `ir.actions.act_window` al formulario del registro.
+- `one2many` / `many2many` → lista con dominio `[("id", "in", ids)]`.
+- Campo inexistente, no relacional o vacío → `UserError`.
+
+### 15.8 Otros cambios de backend
+
+- `models/base.py`: docstring y acción `atlas_open_related_record`; se mantiene
+  la ampliación de la clave de caché de vistas.
+- `models/studio_audit_log.py`: el código interno con `sudo` puede auditar en
+  otra compañía (`self.env.su`); los usuarios normales siguen obligados al grupo
+  diseñador.
+- `services/studio_field_service.py`: `selection` y `store` en la
+  serialización de campos.
+- `services/studio_view_service.py`: `_load_view_payload()`, `view_fields`,
+  `related_models` y `view_id` en `get_editor_data()`.
+- `static/src/js/studio_systray.js`: propaga `resId` y contexto del registro
+  actual y evita enviar `"new"` al renderer.
+
+### 15.9 Pruebas
+
+| Suite | Pruebas | Estado |
+|---|---|---|
+| `TestStudioMetadata` | 20 | OK |
+| `TestStudioViews` | 22 | OK |
+| `TestStudioHeaderButtonAction` | 5 | OK |
+| `TestStudioUI` (navegador real) | 9 | OK |
+| **Total** | **56** | **0 fallos** |
+
+Comandos usados (Windows, con Edge headless):
+
+```powershell
+$env:ODOO_BROWSER_BIN="C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"
+python odoo-bin -c odoo.conf -d odoo --test-tags=/atlas_odoo_studio `
+  --http-port=8199 --gevent-port=8198 --stop-after-init --log-level=test --dev=assets
+```
+
+Validaciones adicionales: `node --check` de todos los JS, parseo de los XML,
+compilación de `studio.scss` con `sass` y `py_compile` de los tests.
+
+### 15.10 Documentación
+
+- Se añade `addons/atlas_odoo_studio/README.md` con instalación, acceso,
+  funcionalidad, seguridad, pruebas y limitaciones (pendiente 14.9.5 resuelto).
+- Se actualiza la ficha del addon en `README.md` del repositorio.
+- Esta sección documenta el delta completo respecto de la sección 14.
+
+### 15.11 Limitaciones conocidas
+
+1. Odoo pinta un número limitado de smart buttons y envía el resto al
+   desplegable «Más». Los botones nuevos se insertan primero; los creados antes
+   de esta versión pueden requerir «Mostrar entre los primeros» o recrearse.
+2. El widget `statinfo` no declara soporte para `many2many`: Odoo emite un aviso
+   informativo (`The widget statinfo don't support the type many2many`) y pinta
+   el recuento; el botón funciona igualmente.
+3. La previsualización real depende de los metadatos de `get_editor_data`; está
+   validada en Odoo 19 Community, no en Enterprise.
+4. La suite UI queda fuera del CI estándar porque requiere un navegador.
+
+### 15.12 Publicación
+
+Los cambios se publican en `main` con un commit que incluye el addon
+sincronizado y la documentación (`README.md` del addon, `CAMBIOS.md` y
+`README.md` del repositorio). El directorio local de trabajo no era un
+repositorio git; se clonó el remoto, se copió el addon y se verificó que no se
+incluyeran `__pycache__`, bases de datos ni credenciales.

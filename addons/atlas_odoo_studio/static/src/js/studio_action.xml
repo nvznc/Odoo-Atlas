@@ -1,21 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <templates xml:space="preserve">
 
-    <t t-name="atlas_odoo_studio.ArchNode">
-        <div class="o_atlas_node">
-            <div class="o_atlas_node_line" t-att-class="{'o_atlas_node_selected': isSelected}" t-on-click="select">
-                <span class="o_atlas_node_caret" t-if="props.node.children.length">&#9662;</span>
-                <span class="o_atlas_node_caret o_atlas_node_caret_empty" t-else=""/>
-                <span class="o_atlas_node_tag">&lt;<t t-esc="props.node.tag"/>&gt;</span>
-                <span class="o_atlas_node_name" t-if="props.node.attrs.name" t-esc="props.node.attrs.name"/>
-                <span class="o_atlas_node_string" t-if="props.node.attrs.string" t-esc="props.node.attrs.string"/>
-            </div>
-            <div class="o_atlas_node_children" t-if="props.node.children.length">
-                <ArchNode t-foreach="props.node.children" t-as="child" t-key="child.id" node="child"/>
-            </div>
-        </div>
-    </t>
-
     <t t-name="atlas_odoo_studio.StudioEditor">
         <div class="o_atlas_studio">
             <header class="o_atlas_topbar">
@@ -41,8 +26,7 @@
 
                     <div class="o_atlas_view_tabs">
                         <button type="button" t-foreach="viewTypes" t-as="viewType" t-key="viewType.value"
-                                class="o_atlas_view_tab"
-                                t-att-class="{'o_active': state.viewType === viewType.value}"
+                                t-att-class="state.viewType === viewType.value ? 'o_atlas_view_tab o_active' : 'o_atlas_view_tab'"
                                 t-on-click="() => this.onViewTypeChange(viewType.value)">
                             <t t-esc="viewType.label"/>
                         </button>
@@ -103,7 +87,8 @@
                         <span>Campos</span>
                         <div class="o_atlas_panel_actions">
                             <button type="button" class="o_atlas_button o_atlas_button_small"
-                                    t-on-click="() => this.studio.toggleNewField()">
+                                    title="Crear un campo nuevo"
+                                    t-on-click="() => this.studio.openNewFieldDialog({ ttype: 'char' })">
                                 <i class="fa fa-plus"/>
                                 <span>Campo</span>
                             </button>
@@ -115,63 +100,32 @@
                         </div>
                     </div>
 
-                    <form class="o_atlas_form" t-if="state.showNewField" t-on-submit.prevent="() => this.studio.createField()">
-                        <div class="o_atlas_form_title">Nuevo campo</div>
-                        <label>
-                            <span>Etiqueta</span>
-                            <input class="o_input" t-model="state.newField.label" required="required"/>
-                        </label>
-                        <label>
-                            <span>Nombre técnico</span>
-                            <div class="o_atlas_inline">
-                                <input class="o_input" t-model="state.newField.name" placeholder="x_sr_..." required="required"/>
-                                <button type="button" class="o_atlas_button o_atlas_button_small"
-                                        title="Generar desde la etiqueta" t-on-click="suggestFieldName">x_</button>
-                            </div>
-                        </label>
-                        <label>
-                            <span>Tipo</span>
-                            <select class="o_input" t-model="state.newField.ttype">
-                                <option t-foreach="fieldTypes" t-as="type" t-key="type.value" t-att-value="type.value">
-                                    <t t-esc="type.label"/>
-                                </option>
-                            </select>
-                        </label>
-                        <label t-if="isRelational">
-                            <span>Modelo relacionado</span>
-                            <select class="o_input" t-model="state.newField.relation">
-                                <option value="">Selecciona...</option>
-                                <option t-foreach="models" t-as="item" t-key="item.model" t-att-value="item.model">
-                                    <t t-esc="item.name"/> (<t t-esc="item.model"/>)
-                                </option>
-                            </select>
-                        </label>
-                        <label t-if="isOne2Many">
-                            <span>Campo inverso (many2one)</span>
-                            <input class="o_input" t-model="state.newField.relationField" placeholder="x_sr_..."/>
-                        </label>
-                        <label t-if="isSelection">
-                            <span>Opciones (valor|etiqueta por línea)</span>
-                            <textarea class="o_input" rows="3" t-model="state.newField.selectionText"
-                                      placeholder="draft|Borrador"/>
-                        </label>
-                        <div class="o_atlas_checkboxes">
-                            <label>
-                                <input type="checkbox" t-model="state.newField.required"/>
-                                <span>Obligatorio</span>
-                            </label>
-                            <label>
-                                <input type="checkbox" t-model="state.newField.readonly"/>
-                                <span>Solo lectura</span>
-                            </label>
+                    <section class="o_atlas_templates_section">
+                        <button type="button" class="o_atlas_section_toggle"
+                                t-att-aria-expanded="state.showFieldTemplates ? 'true' : 'false'"
+                                t-on-click="toggleFieldTemplates">
+                            <span class="o_atlas_section_toggle_icon"><i class="fa fa-bolt"/></span>
+                            <span class="o_atlas_section_toggle_text">Crear campo</span>
+                            <span class="o_atlas_section_toggle_badge">Nuevo</span>
+                            <i t-att-class="state.showFieldTemplates ? 'fa fa-chevron-up o_atlas_section_caret' : 'fa fa-chevron-down o_atlas_section_caret'"/>
+                        </button>
+                        <p class="o_atlas_templates_hint" t-if="state.showFieldTemplates">
+                            Arrastra un tipo al lienzo y nace el campo donde lo sueltas.
+                        </p>
+                        <div class="o_atlas_templates" t-if="state.showFieldTemplates">
+                            <button type="button" t-foreach="fieldTemplates" t-as="template"
+                                    t-key="template.ttype" class="o_atlas_template"
+                                    t-att-data-atlas-template="template.ttype"
+                                    t-att-title="'Arrastra para crear un campo ' + template.label"
+                                    t-on-pointerdown="(ev) => this.onTemplatePointerDown(ev, template)"
+                                    t-on-click="() => this.onTemplateClick(template)">
+                                <span class="o_atlas_template_icon">
+                                    <i class="fa" t-att-class="'fa ' + template.icon"/>
+                                </span>
+                                <span class="o_atlas_template_label" t-esc="template.label"/>
+                            </button>
                         </div>
-                        <div class="o_atlas_form_actions">
-                            <button type="button" class="o_atlas_button"
-                                    t-on-click="() => this.studio.toggleNewField()">Cancelar</button>
-                            <button type="submit" class="o_atlas_button o_atlas_button_primary"
-                                    t-att-disabled="state.loading">Crear campo</button>
-                        </div>
-                    </form>
+                    </section>
 
                     <form class="o_atlas_form" t-if="state.showNewModel" t-on-submit.prevent="() => this.studio.createModel()">
                         <div class="o_atlas_form_title">Nueva app</div>
@@ -199,23 +153,50 @@
                         </div>
                     </form>
 
-                    <input class="o_input o_atlas_search" type="search" placeholder="Buscar campo..."
-                           t-model="state.fieldSearch"/>
+                    <div class="o_atlas_palette_toolbar">
+                        <div class="o_atlas_search_box">
+                            <i class="fa fa-search"/>
+                            <input class="o_atlas_search" type="search" placeholder="Buscar campo..."
+                                   t-model="state.fieldSearch"/>
+                        </div>
+                        <div class="o_atlas_field_filters">
+                            <button type="button"
+                                    t-att-class="state.fieldFilter === 'all' ? 'o_atlas_filter o_active' : 'o_atlas_filter'"
+                                    t-on-click="() => this.setFieldFilter('all')">
+                                Todos <span class="o_atlas_filter_count"><t t-esc="state.fields.length"/></span>
+                            </button>
+                            <button type="button"
+                                    t-att-class="state.fieldFilter === 'unused' ? 'o_atlas_filter o_active' : 'o_atlas_filter'"
+                                    t-on-click="() => this.setFieldFilter('unused')">
+                                Sin usar <span class="o_atlas_filter_count"><t t-esc="unusedFieldCount"/></span>
+                            </button>
+                        </div>
+                    </div>
 
                     <div class="o_atlas_field_list">
-                        <div class="o_atlas_field_row" t-foreach="filteredFields" t-as="field" t-key="field.name">
-                            <button type="button" class="o_atlas_field"
-                                    t-att-title="`${field.name} (${field.ttype})`"
-                                    t-on-click="() => this.studio.addField(field.name)">
+                        <div class="o_atlas_field_row" t-foreach="filteredFields" t-as="field" t-key="field.name"
+                             t-att-class="isFieldUsed(field) ? 'o_atlas_field_row o_atlas_field_row_used' : 'o_atlas_field_row'">
+                            <div t-att-class="fieldClass(field)" role="button" tabindex="0"
+                                 t-att-data-atlas-field="field.name"
+                                 t-att-title="`${field.name} (${field.ttype}) · arrastra al formulario`"
+                                 t-on-pointerdown="(ev) => this.onPalettePointerDown(ev, field)"
+                                 t-on-click="() => this.onPaletteFieldClick(field)"
+                                 t-on-dragstart="(ev) => this.onPaletteDragStart(ev, field)"
+                                 t-on-dragend="() => this.onPaletteDragEnd()">
+                                <span class="o_atlas_field_type" t-att-title="field.ttype">
+                                    <i class="fa" t-att-class="'fa ' + fieldIcon(field)"/>
+                                </span>
                                 <span class="o_atlas_field_main">
                                     <span class="o_atlas_field_label" t-esc="field.string"/>
                                     <span class="o_atlas_field_name" t-esc="field.name"/>
                                 </span>
                                 <span class="o_atlas_field_meta">
+                                    <i class="fa fa-check-circle o_atlas_field_used" t-if="isFieldUsed(field)"
+                                       title="Este campo ya está en la vista"/>
                                     <span class="o_atlas_badge" t-esc="field.ttype"/>
                                     <span class="o_atlas_badge o_atlas_badge_info" t-if="field.manual">manual</span>
                                 </span>
-                            </button>
+                            </div>
                             <button type="button" class="o_atlas_icon_button o_atlas_danger" t-if="field.manual and field.id"
                                     title="Eliminar campo"
                                     t-on-click.stop="() => this.studio.deleteField(field.id, field.name)">
@@ -224,95 +205,235 @@
                         </div>
                         <div class="o_atlas_empty" t-if="!filteredFields.length">
                             <i class="fa fa-search"/>
-                            <p>Sin campos que coincidan.</p>
+                            <p t-if="state.fieldSearch">Sin campos que coincidan.</p>
+                            <p t-else="">No quedan campos sin usar. Crea uno con las fichas de arriba.</p>
                         </div>
+                    </div>
+
+                    <div class="o_atlas_panel_hint">
+                        <i class="fa fa-hand-pointer-o"/>
+                        <span>Haz clic para insertar en lo seleccionado o arrastra para decidir la posición exacta.</span>
                     </div>
                 </aside>
 
                 <section class="o_atlas_canvas">
                     <div class="o_atlas_canvas_header">
                         <div class="o_atlas_canvas_title">
-                            <i class="fa fa-sitemap"/>
-                            <span t-if="state.selectedNode">
-                                <t t-esc="state.selectedNode.tag"/>
-                                <span class="o_atlas_muted" t-if="state.selectedNode.attrs.name">
-                                    · <t t-esc="state.selectedNode.attrs.name"/>
-                                </span>
+                            <i class="fa fa-magic"/>
+                            <span t-esc="canvasTitle"/>
+                            <span class="o_atlas_badge" t-if="operationCount">
+                                <t t-esc="operationCount"/> cambios
                             </span>
-                            <span class="o_atlas_muted" t-else="">Selecciona un nodo de la vista</span>
                         </div>
-                        <label class="o_atlas_inline">
-                            <span>Insertar</span>
-                            <select class="o_input o_atlas_select_small" t-model="state.addPosition">
-                                <option value="after">Después</option>
-                                <option value="inside">Dentro</option>
-                                <option value="before">Antes</option>
-                            </select>
-                        </label>
+                        <div class="o_atlas_canvas_actions">
+                            <span class="o_atlas_drag_hint" t-if="dragHint">
+                                <i class="fa fa-arrows-h"/>
+                                <span t-esc="dragHint"/>
+                            </span>
+                            <label class="o_atlas_canvas_toggle" t-if="state.previewKind === 'form'"
+                                   title="Mostrar campos con invisible='1'">
+                                <input type="checkbox" t-att-checked="state.showInvisible"
+                                       t-on-change="() => this.studio.toggleShowInvisible()"/>
+                                <span>Ocultos</span>
+                            </label>
+                            <label class="o_atlas_canvas_toggle" t-if="state.previewKind === 'form'"
+                                   title="Mostrar el chatter del formulario">
+                                <input type="checkbox" t-att-checked="state.showChatter"
+                                       t-on-change="() => this.studio.toggleShowChatter()"/>
+                                <span>Chatter</span>
+                            </label>
+                            <div class="o_atlas_mode_toggle">
+                                <button type="button"
+                                        t-att-class="isPreviewMode ? 'o_atlas_mode o_atlas_mode_active' : 'o_atlas_mode'"
+                                        t-on-click="() => this.setCanvasMode('preview')">
+                                    <i class="fa fa-magic"/> Vista previa
+                                </button>
+                                <button type="button"
+                                        t-att-class="isPreviewMode ? 'o_atlas_mode' : 'o_atlas_mode o_atlas_mode_active'"
+                                        t-on-click="() => this.setCanvasMode('structure')">
+                                    <i class="fa fa-sitemap"/> Estructura
+                                </button>
+                            </div>
+                        </div>
                     </div>
 
-                    <div class="o_atlas_tree" t-if="state.tree">
-                        <ArchNode node="state.tree"/>
-                    </div>
-                    <div class="o_atlas_empty o_atlas_empty_large" t-else="">
-                        <i class="fa fa-sitemap"/>
-                        <p>Cargando la estructura de la vista...</p>
-                    </div>
+                    <StudioCanvas studio="studio"/>
 
-                    <div class="o_atlas_attributes" t-if="state.selectedNode">
-                        <div class="o_atlas_attributes_header">
-                            <span>Propiedades del nodo</span>
-                            <span class="o_atlas_path" t-esc="state.selectedPath"/>
-                        </div>
-                        <div class="o_atlas_attributes_grid">
-                            <label>
-                                <span>Etiqueta (string)</span>
-                                <input class="o_input" t-model="state.attrForm.string" placeholder="Etiqueta visible"/>
-                            </label>
-                            <label>
-                                <span>Widget</span>
-                                <input class="o_input" t-model="state.attrForm.widget" placeholder="Ej. boolean_toggle"/>
-                            </label>
-                        </div>
-                        <div class="o_atlas_checkboxes">
-                            <label>
-                                <input type="checkbox" t-model="state.attrForm.required"/>
-                                <span>Obligatorio</span>
-                            </label>
-                            <label>
-                                <input type="checkbox" t-model="state.attrForm.readonly"/>
-                                <span>Solo lectura</span>
-                            </label>
-                            <label>
-                                <input type="checkbox" t-model="state.attrForm.invisible"/>
-                                <span>Invisible</span>
-                            </label>
-                        </div>
-                        <div class="o_atlas_form_actions">
-                            <button type="button" class="o_atlas_button o_atlas_button_danger"
-                                    t-att-disabled="state.selectedNode.depth === 0"
-                                    t-on-click="() => this.studio.removeSelected()">
-                                <i class="fa fa-trash"/>
-                                <span>Eliminar nodo</span>
-                            </button>
-                            <button type="button" class="o_atlas_button o_atlas_button_primary"
-                                    t-on-click="() => this.studio.applyAttributes()">
-                                <i class="fa fa-check"/>
-                                <span>Aplicar atributos</span>
-                            </button>
-                        </div>
+                    <div class="o_atlas_canvas_footer">
+                        <span class="o_atlas_selection" t-if="state.selectedNode">
+                            <i class="fa fa-mouse-pointer"/>
+                            <span class="o_atlas_selection_tag" t-esc="state.selectedNode.tag"/>
+                            <span class="o_atlas_muted" t-if="state.selectedNode.attrs.name">
+                                · <t t-esc="state.selectedNode.attrs.name"/>
+                            </span>
+                            <code class="o_atlas_selection_path" t-esc="state.selectedNode.path"/>
+                        </span>
+                        <span class="o_atlas_muted" t-else="">
+                            Selecciona un elemento de la vista para editar sus propiedades.
+                        </span>
                     </div>
                 </section>
 
                 <aside class="o_atlas_panel o_atlas_right">
                     <div class="o_atlas_tabs">
-                        <button type="button" class="o_atlas_tab"
-                                t-att-class="{'o_active': ui.panel === 'operations'}"
+                        <button type="button"
+                                t-att-class="ui.panel === 'properties' ? 'o_atlas_tab o_active' : 'o_atlas_tab'"
+                                t-on-click="() => this.setPanel('properties')">Propiedades</button>
+                        <button type="button"
+                                t-att-class="ui.panel === 'operations' ? 'o_atlas_tab o_active' : 'o_atlas_tab'"
                                 t-on-click="() => this.setPanel('operations')">Operaciones</button>
-                        <button type="button" class="o_atlas_tab"
-                                t-att-class="{'o_active': ui.panel === 'xml'}"
+                        <button type="button"
+                                t-att-class="ui.panel === 'xml' ? 'o_atlas_tab o_active' : 'o_atlas_tab'"
                                 t-on-click="() => this.setPanel('xml')">XML</button>
                     </div>
+
+                    <div class="o_atlas_panel_content" t-if="ui.panel === 'properties'">
+                        <div class="o_atlas_props" t-if="selectedNode">
+                            <div class="o_atlas_props_title">
+                                <span class="o_atlas_props_tag">&lt;<t t-esc="selectedNode.tag"/>&gt;</span>
+                                <span class="o_atlas_props_name" t-if="selectedNode.attrs.name"
+                                      t-esc="selectedNode.attrs.name"/>
+                            </div>
+                            <div class="o_atlas_props_meta" t-if="selectedIsField">
+                                <span class="o_atlas_badge" t-esc="selectedFieldTtype"/>
+                                <span class="o_atlas_badge o_atlas_badge_info" t-if="selectedNode.field.relation"
+                                      t-esc="selectedNode.field.relation"/>
+                            </div>
+
+                            <div class="o_atlas_header_button_card" t-if="selectedHeaderButton">
+                                <div class="o_atlas_header_button_card_hero">
+                                    <span class="o_atlas_header_button_card_icon">
+                                        <i t-att-class="'fa fa-fw ' + selectedHeaderButton.icon"/>
+                                    </span>
+                                    <div class="o_atlas_header_button_card_body">
+                                        <div class="o_atlas_header_button_card_title"
+                                             t-esc="selectedHeaderButton.label"/>
+                                        <div class="o_atlas_header_button_card_meta">
+                                            <span class="o_atlas_badge"
+                                                  t-if="selectedHeaderButton.created">creado por Studio</span>
+                                            <span class="o_atlas_badge" t-else="">solo lectura</span>
+                                            <span class="o_atlas_badge o_atlas_badge_info"
+                                                  t-if="selectedHeaderButton.fieldType"
+                                                  t-esc="selectedHeaderButton.fieldType"/>
+                                        </div>
+                                    </div>
+                                </div>
+                                <div class="o_atlas_header_button_card_rows"
+                                     t-if="selectedHeaderButton.fieldName">
+                                    <div>
+                                        <span>Campo relacional</span>
+                                        <code t-esc="selectedHeaderButton.fieldName"/>
+                                    </div>
+                                </div>
+                                <p class="o_atlas_header_button_card_note"
+                                   t-if="selectedHeaderButton.created">
+                                    <i class="fa fa-magic"/>
+                                    Este botón lo creó Atlas Studio. Puedes eliminarlo para devolver
+                                    la cabecera a su estado anterior.
+                                </p>
+                                <p class="o_atlas_header_button_card_note" t-else="">
+                                    <i class="fa fa-lock"/>
+                                    Este botón ya existe en la vista. Studio lo muestra sin ejecutar
+                                    su acción ni alterar sus atributos.
+                                </p>
+                                <div class="o_atlas_header_button_card_actions">
+                                    <button type="button" class="o_atlas_button o_atlas_button_primary"
+                                            t-on-click="() => this.studio.openNewHeaderButtonDialog()">
+                                        <i class="fa fa-plus"/>
+                                        <span>Añadir otro botón</span>
+                                    </button>
+                                    <button type="button" class="o_atlas_button"
+                                            t-if="selectedHeaderButton.created and !this.studio.isHeaderButtonFirst()"
+                                            title="Odoo coloca al final los botones sobrantes en el menú «Más»"
+                                            t-on-click="() => this.studio.promoteHeaderButton()">
+                                        <i class="fa fa-arrow-up"/>
+                                        <span>Mostrar entre los primeros</span>
+                                    </button>
+                                    <button type="button"
+                                            class="o_atlas_button o_atlas_button_danger"
+                                            t-if="selectedHeaderButton.created"
+                                            t-on-click="() => this.studio.removeSelected()">
+                                        <i class="fa fa-trash"/>
+                                        <span>Eliminar botón</span>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <form class="o_atlas_form" t-if="!selectedHeaderButton"
+                                  t-on-submit.prevent="() => this.studio.applyAttributes()">
+                                <label>
+                                    <span>Etiqueta (string)</span>
+                                    <input class="o_input" t-model="state.attrForm.string"
+                                           placeholder="Etiqueta visible"/>
+                                </label>
+                                <label t-if="selectedIsField">
+                                    <span>Widget</span>
+                                    <input class="o_input" t-model="state.attrForm.widget"
+                                           list="o_atlas_widget_list" placeholder="Ej. boolean_toggle"/>
+                                    <datalist id="o_atlas_widget_list">
+                                        <option t-foreach="widgetSuggestions" t-as="widget" t-key="widget"
+                                                t-att-value="widget"/>
+                                    </datalist>
+                                </label>
+                                <label t-if="selectedIsField">
+                                    <span>Placeholder</span>
+                                    <input class="o_input" t-model="state.attrForm.placeholder"/>
+                                </label>
+                                <label t-if="selectedIsField">
+                                    <span>Ayuda (help)</span>
+                                    <input class="o_input" t-model="state.attrForm.help"/>
+                                </label>
+                                <div class="o_atlas_checkboxes">
+                                    <label>
+                                        <input type="checkbox" t-model="state.attrForm.required"/>
+                                        <span>Obligatorio</span>
+                                    </label>
+                                    <label>
+                                        <input type="checkbox" t-model="state.attrForm.readonly"/>
+                                        <span>Solo lectura</span>
+                                    </label>
+                                    <label>
+                                        <input type="checkbox" t-model="state.attrForm.invisible"/>
+                                        <span>Invisible</span>
+                                    </label>
+                                    <label t-if="selectedIsField">
+                                        <input type="checkbox" t-model="state.attrForm.nolabel"/>
+                                        <span>Sin etiqueta</span>
+                                    </label>
+                                </div>
+                                <button type="submit" class="o_atlas_button o_atlas_button_primary">
+                                    <i class="fa fa-check"/>
+                                    <span>Aplicar atributos</span>
+                                </button>
+                            </form>
+
+                            <div class="o_atlas_props_actions" t-if="!selectedHeaderButton">
+                                <button type="button" class="o_atlas_button o_atlas_button_small"
+                                        t-att-disabled="!selectedCanMove"
+                                        title="Mover antes del elemento anterior"
+                                        t-on-click="() => this.studio.moveSelected(-1)">
+                                    <i class="fa fa-arrow-up"/>
+                                </button>
+                                <button type="button" class="o_atlas_button o_atlas_button_small"
+                                        t-att-disabled="!selectedCanMove"
+                                        title="Mover después del elemento siguiente"
+                                        t-on-click="() => this.studio.moveSelected(1)">
+                                    <i class="fa fa-arrow-down"/>
+                                </button>
+                                <button type="button" class="o_atlas_button o_atlas_button_small o_atlas_button_danger"
+                                        t-att-disabled="!selectedCanMove"
+                                        t-on-click="() => this.studio.removeSelected()">
+                                    <i class="fa fa-trash"/>
+                                    <span>Eliminar nodo</span>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="o_atlas_empty" t-else="">
+                            <i class="fa fa-mouse-pointer"/>
+                            <p>Haz clic en un elemento de la vista previa para editar sus propiedades.</p>
+                        </div>
+                    </div>
+
                     <div class="o_atlas_panel_content" t-if="ui.panel === 'operations'">
                         <div class="o_atlas_operations" t-if="state.operations.length">
                             <div class="o_atlas_operation" t-foreach="state.operations" t-as="operation"
@@ -328,9 +449,10 @@
                         </div>
                         <div class="o_atlas_empty" t-else="">
                             <i class="fa fa-list-ul"/>
-                            <p>Sin cambios. Añade campos o modifica atributos para crear operaciones.</p>
+                            <p>Sin cambios. Arrastra campos o modifica atributos para crear operaciones.</p>
                         </div>
                     </div>
+
                     <div class="o_atlas_panel_content" t-if="ui.panel === 'xml'">
                         <pre class="o_atlas_xml" t-esc="state.arch || 'Sin vista cargada.'"/>
                     </div>

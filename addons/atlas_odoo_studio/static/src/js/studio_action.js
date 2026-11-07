@@ -1,67 +1,35 @@
-import { Component, onWillStart, useState } from "@odoo/owl";
+import { Component, onMounted, useState } from "@odoo/owl";
 import { registry } from "@web/core/registry";
 import { useService } from "@web/core/utils/hooks";
 import { standardActionServiceProps } from "@web/webclient/actions/action_service";
-
-const FIELD_TYPES = [
-    { value: "char", label: "Texto" },
-    { value: "text", label: "Texto largo" },
-    { value: "html", label: "HTML" },
-    { value: "integer", label: "Entero" },
-    { value: "float", label: "Decimal" },
-    { value: "monetary", label: "Monetario" },
-    { value: "boolean", label: "Booleano" },
-    { value: "date", label: "Fecha" },
-    { value: "datetime", label: "Fecha y hora" },
-    { value: "selection", label: "Selección" },
-    { value: "many2one", label: "Many2one" },
-    { value: "one2many", label: "One2many" },
-    { value: "many2many", label: "Many2many" },
-    { value: "binary", label: "Binario" },
-];
-const RELATIONAL_TYPES = new Set(["many2one", "one2many", "many2many"]);
-
-function toSlug(value) {
-    return String(value || "")
-        .normalize("NFD")
-        .replace(/[\u0300-\u036f]/g, "")
-        .toLowerCase()
-        .replace(/[^a-z0-9]+/g, "_")
-        .replace(/^_+|_+$/g, "");
-}
-
-export class ArchNode extends Component {
-    static template = "atlas_odoo_studio.ArchNode";
-    static props = {
-        node: Object,
-    };
-
-    setup() {
-        this.studio = useService("studio");
-        this.state = useState(this.studio.state);
-    }
-
-    get isSelected() {
-        return this.state.selectedPath === this.props.node.id;
-    }
-
-    select() {
-        this.studio.selectById(this.props.node.id);
-    }
-}
-ArchNode.components = { ArchNode };
+import {
+    FIELD_TEMPLATES,
+    FIELD_TYPES,
+    RELATIONAL_TYPES,
+    WIDGET_SUGGESTIONS,
+    iconForType,
+    toSlug,
+} from "./studio_fields";
+import { beginPointerDrag } from "./studio_dnd";
+import { StudioCanvas } from "./studio_preview";
 
 export class StudioEditor extends Component {
     static template = "atlas_odoo_studio.StudioEditor";
     static props = { ...standardActionServiceProps };
-    static components = { ArchNode };
+    static components = { StudioCanvas };
 
     setup() {
         this.studio = useService("studio");
         this.state = useState(this.studio.state);
-        this.ui = useState({ panel: "operations" });
-        onWillStart(async () => {
-            await this.studio.open(this.props.action?.params || {});
+        this.ui = useState({ panel: "properties" });
+        // La carga inicial puede tardar en modelos con muchas vistas. No la
+        // bloqueamos en onWillStart para que Odoo no la aborte a los 3 s en
+        // modo de desarrollo; el editor muestra su estado de carga mientras
+        // llega la respuesta.
+        onMounted(() => {
+            this.studio.open(this.props.action?.params || {}).catch((error) => {
+                this.state.error = error?.message || String(error);
+            });
         });
     }
 
@@ -75,6 +43,10 @@ export class StudioEditor extends Component {
 
     get fieldTypes() {
         return FIELD_TYPES;
+    }
+
+    get fieldTemplates() {
+        return FIELD_TEMPLATES;
     }
 
     get isRelational() {
@@ -99,7 +71,11 @@ export class StudioEditor extends Component {
 
     get filteredFields() {
         const term = this.state.fieldSearch.trim().toLowerCase();
+        const unusedOnly = this.state.fieldFilter === "unused";
         return this.state.fields.filter((field) => {
+            if (unusedOnly && this.isFieldUsed(field)) {
+                return false;
+            }
             if (!term) {
                 return true;
             }
@@ -108,6 +84,92 @@ export class StudioEditor extends Component {
                 String(field.string || "").toLowerCase().includes(term)
             );
         });
+    }
+
+    get usedFieldCount() {
+        return this.state.fields.filter((field) => this.isFieldUsed(field)).length;
+    }
+
+    get unusedFieldCount() {
+        return this.state.fields.length - this.usedFieldCount;
+    }
+
+    isFieldUsed(field) {
+        return this.state.usedFields.includes(field.name);
+    }
+
+    fieldIcon(field) {
+        return iconForType(field.ttype);
+    }
+
+    fieldClass(field) {
+        const classes = ["o_atlas_field"];
+        if (this.isFieldUsed(field)) {
+            classes.push("o_atlas_field_is_used");
+        }
+        const drag = this.state.drag;
+        if (drag && drag.kind === "palette" && drag.field && drag.field.name === field.name) {
+            classes.push("o_atlas_field_dragging");
+        }
+        return classes.join(" ");
+    }
+
+    get canvasTitle() {
+        const view = this.viewTypes.find((item) => item.value === this.state.viewType);
+        return `${this.state.modelLabel || this.state.model} · ${view ? view.label : this.state.viewType}`;
+    }
+
+    get isPreviewMode() {
+        return this.state.canvasMode === "preview";
+    }
+
+    get dragHint() {
+        if (!this.state.drag) {
+            return "";
+        }
+        if (this.state.drag.kind === "palette") {
+            return "Suelta el campo donde quieras insertarlo";
+        }
+        if (this.state.drag.kind === "newField") {
+            return "Suelta para crear el campo en esa posición";
+        }
+        return "Suelta para mover el campo";
+    }
+
+    get selectedNode() {
+        return this.state.selectedNode;
+    }
+
+    get selectedIsField() {
+        return this.state.selectedNode?.kind === "field";
+    }
+
+    get selectedHeaderButton() {
+        const node = this.state.selectedNode;
+        if (!node) {
+            return null;
+        }
+        return (
+            (this.state.headerButtons || []).find(
+                (button) => button.path === node.path
+            ) || null
+        );
+    }
+
+    get selectedCanMove() {
+        return Boolean(this.state.selectedNode && this.state.selectedNode.depth > 0);
+    }
+
+    get selectedFieldTtype() {
+        return this.state.selectedNode?.field?.ttype || "";
+    }
+
+    get widgetSuggestions() {
+        return ["", ...(WIDGET_SUGGESTIONS[this.selectedFieldTtype] || [])];
+    }
+
+    get operationCount() {
+        return this.state.operations.length;
     }
 
     setPanel(panel) {
@@ -131,6 +193,91 @@ export class StudioEditor extends Component {
 
     onBaseViewChange(ev) {
         this.studio.load(this.state.model, this.state.viewType, Number(ev.target.value) || false);
+    }
+
+    onPaletteDragStart(ev, field) {
+        this.studio.startPaletteDrag(ev, field);
+    }
+
+    onPaletteDragEnd() {
+        this.studio.endDrag();
+    }
+
+    /**
+     * Arrastre por puntero de un campo existente de la paleta.
+     * @param {PointerEvent} ev
+     * @param {object} field
+     */
+    onPalettePointerDown(ev, field) {
+        if (ev.button !== 0) {
+            return;
+        }
+        beginPointerDrag({
+            event: ev,
+            studio: this.studio,
+            payload: { kind: "palette", field },
+            sourceElement: ev.currentTarget,
+            ghost: {
+                label: field.string || field.name,
+                meta: `${field.name} · ${field.ttype}`,
+                icon: iconForType(field.ttype),
+            },
+        });
+    }
+
+    /**
+     * Arrastre de una ficha de tipo: al soltarla se abre el diálogo de
+     * creación ya apuntando a la posición exacta del lienzo.
+     * @param {PointerEvent} ev
+     * @param {object} template
+     */
+    onTemplatePointerDown(ev, template) {
+        if (ev.button !== 0) {
+            return;
+        }
+        beginPointerDrag({
+            event: ev,
+            studio: this.studio,
+            payload: { kind: "newField", template },
+            sourceElement: ev.currentTarget,
+            ghost: {
+                label: `Nuevo ${template.label}`,
+                meta: template.ttype,
+                icon: template.icon,
+                tone: "new",
+            },
+        });
+    }
+
+    onTemplateClick(template) {
+        if (this.studio.dragRecentlyEnded?.()) {
+            return;
+        }
+        this.studio.openNewFieldDialog(template, null);
+    }
+
+    /**
+     * Clic en un campo de la paleta. Se ignora si acaba de terminar un
+     * arrastre, porque el navegador emite un `click` tardío sobre el origen.
+     * @param {object} field
+     */
+    onPaletteFieldClick(field) {
+        if (this.studio.dragRecentlyEnded?.()) {
+            return;
+        }
+        this.studio.addField(field.name);
+    }
+
+    toggleFieldTemplates() {
+        this.state.showFieldTemplates = !this.state.showFieldTemplates;
+    }
+
+    setFieldFilter(filter) {
+        this.state.fieldFilter = filter === "unused" ? "unused" : "all";
+    }
+
+    setCanvasMode(mode) {
+        this.studio.setCanvasMode(mode);
     }
 
     suggestFieldName() {

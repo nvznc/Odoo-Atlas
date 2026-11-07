@@ -1,0 +1,119 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <t t-name="atlas_odoo_studio.NewFieldDialog">
+        <Dialog size="'md'" title="title" contentClass="'o_atlas_new_field_dialog'">
+            <div class="o_atlas_dialog_hero">
+                <span class="o_atlas_dialog_hero_icon">
+                    <i class="fa" t-att-class="'fa ' + templateIcon"/>
+                </span>
+                <div class="o_atlas_dialog_hero_body">
+                    <div class="o_atlas_dialog_hero_title" t-esc="title"/>
+                    <div class="o_atlas_dialog_hero_meta">
+                        <span>Modelo <strong t-esc="modelLabel"/></span>
+                        <span class="o_atlas_dialog_dot">·</span>
+                        <span t-esc="destinationLabel"/>
+                    </div>
+                </div>
+            </div>
+
+            <div class="o_atlas_dialog_error" t-if="state.error">
+                <i class="fa fa-exclamation-circle"/>
+                <span t-esc="state.error"/>
+            </div>
+
+            <form class="o_atlas_dialog_form" t-on-submit.prevent="confirm">
+                <div class="o_atlas_dialog_grid">
+                    <label class="o_atlas_dialog_field o_atlas_dialog_field_full">
+                        <span>Etiqueta visible</span>
+                        <input class="o_atlas_dialog_input" t-model="state.label"
+                               t-on-input="onLabelInput" placeholder="Ej. Fecha de entrega"
+                               autofocus="autofocus" required="required"/>
+                    </label>
+
+                    <label class="o_atlas_dialog_field o_atlas_dialog_field_full">
+                        <span>Nombre técnico</span>
+                        <div class="o_atlas_dialog_inline">
+                            <input class="o_atlas_dialog_input o_atlas_dialog_code"
+                                   t-model="state.name" t-on-input="onNameInput"
+                                   placeholder="x_sr_fecha_entrega" required="required"/>
+                            <button type="button" class="o_atlas_dialog_ghost_button"
+                                    title="Generar desde la etiqueta" t-on-click="regenerateName">
+                                <i class="fa fa-refresh"/>
+                            </button>
+                        </div>
+                        <small>Siempre empieza por <code>x_</code>. Se usa en el XML y en las exportaciones.</small>
+                    </label>
+
+                    <label class="o_atlas_dialog_field o_atlas_dialog_field_full">
+                        <span>Tipo de campo</span>
+                        <select class="o_atlas_dialog_input" t-model="state.ttype"
+                                t-on-change="onTypeChange">
+                            <option t-foreach="fieldTypes" t-as="type"
+                                    t-key="type.value" t-att-value="type.value"
+                                    t-att-selected="type.value === state.ttype">
+                                <t t-esc="type.label"/>
+                            </option>
+                        </select>
+                        <small>Determina el widget con el que Odoo mostrará el valor.</small>
+                    </label>
+
+                    <label class="o_atlas_dialog_field" t-if="isRelational">
+                        <span>Modelo relacionado</span>
+                        <select class="o_atlas_dialog_input" t-model="state.relation">
+                            <option value="">Selecciona un modelo…</option>
+                            <option t-foreach="models" t-as="item" t-key="item.model"
+                                    t-att-value="item.model">
+                                <t t-esc="item.name"/> (<t t-esc="item.model"/>)
+                            </option>
+                        </select>
+                    </label>
+
+                    <label class="o_atlas_dialog_field" t-if="isOne2Many">
+                        <span>Campo inverso (many2one)</span>
+                        <input class="o_atlas_dialog_input o_atlas_dialog_code"
+                               t-model="state.relationField" placeholder="x_sr_pedido_id"/>
+                    </label>
+
+                    <label class="o_atlas_dialog_field o_atlas_dialog_field_full" t-if="isSelection">
+                        <span>Opciones</span>
+                        <textarea class="o_atlas_dialog_input" rows="4"
+                                  t-model="state.selectionText"
+                                  placeholder="draft|Borrador"/>
+                        <small>Una opción por línea con el formato <code>valor|etiqueta</code>.</small>
+                    </label>
+
+                    <label class="o_atlas_dialog_field o_atlas_dialog_field_full" t-if="!isRelational">
+                        <span>Ayuda (opcional)</span>
+                        <input class="o_atlas_dialog_input" t-model="state.help"
+                               placeholder="Texto que verá el usuario al pasar el ratón"/>
+                    </label>
+                </div>
+
+                <div class="o_atlas_dialog_toggles">
+                    <label class="o_atlas_dialog_toggle">
+                        <input type="checkbox" t-model="state.required"/>
+                        <span>Obligatorio</span>
+                    </label>
+                    <label class="o_atlas_dialog_toggle">
+                        <input type="checkbox" t-model="state.readonly"/>
+                        <span>Solo lectura</span>
+                    </label>
+                </div>
+            </form>
+
+            <t t-set-slot="footer">
+                <button type="button" class="btn btn-secondary" t-on-click="() => props.close()">
+                    Cancelar
+                </button>
+                <button type="button" class="btn btn-primary" t-att-disabled="state.busy"
+                        t-on-click="confirm">
+                    <i class="fa fa-circle-o-notch fa-spin" t-if="state.busy"/>
+                    <i class="fa fa-plus" t-else=""/>
+                    <span t-esc="state.busy ? 'Creando…' : confirmLabel"/>
+                </button>
+            </t>
+        </Dialog>
+    </t>
+
+</templates>

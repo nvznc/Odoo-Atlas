@@ -2,11 +2,12 @@ from __future__ import annotations
 
 from typing import Any
 
-from odoo import api, models
+from odoo import _, api, models
+from odoo.exceptions import UserError
 
 
 class Base(models.AbstractModel):
-    """Amplía la clave de caché de vistas con el filtro del editor."""
+    """Amplía la caché de vistas y expone la acción de los smart buttons."""
 
     _inherit = "base"
 
@@ -24,3 +25,43 @@ class Base(models.AbstractModel):
         if excluded_view_id:
             return (*key, f"studio_exclude_view_id:{excluded_view_id}")
         return key
+
+    def atlas_open_related_record(self, field_name: str):
+        """Abre los registros relacionados de un smart button de Studio.
+
+        Odoo llama a este método desde los botones creados con
+        ``type="object"``. Para un many2one abre el formulario del registro y
+        para un x2many abre la lista limitada a los registros actuales.
+        """
+        self.ensure_one()
+        if not isinstance(field_name, str) or field_name not in self._fields:
+            raise UserError(_("El campo %s no existe en este modelo.", field_name))
+        field = self._fields[field_name]
+        if field.type not in ("many2one", "one2many", "many2many"):
+            raise UserError(
+                _("El campo %s no es una relación y no puede usarse en un botón.", field_name)
+            )
+        value = self[field_name]
+        if field.type == "many2one":
+            if not value:
+                raise UserError(_("El registro no tiene asignado «%s».", field.string))
+            return {
+                "type": "ir.actions.act_window",
+                "name": value.display_name,
+                "res_model": field.comodel_name,
+                "res_id": value.id,
+                "view_mode": "form",
+                "target": "current",
+            }
+        record_ids = value.ids
+        if not record_ids:
+            raise UserError(_("No hay registros relacionados en «%s».", field.string))
+        return {
+            "type": "ir.actions.act_window",
+            "name": field.string,
+            "res_model": field.comodel_name,
+            "domain": [("id", "in", record_ids)],
+            "view_mode": "list,form",
+            "target": "current",
+        }
+

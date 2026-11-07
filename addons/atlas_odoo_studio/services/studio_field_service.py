@@ -328,7 +328,17 @@ class StudioFieldService(models.AbstractModel):
         field_info = (
             self.env[model_name]
             .sudo()
-            .fields_get(attributes=["string", "type", "relation", "required", "readonly", "store"])
+            .fields_get(
+                attributes=[
+                    "string",
+                    "type",
+                    "relation",
+                    "required",
+                    "readonly",
+                    "store",
+                    "selection",
+                ]
+            )
         )
         manual = {
             field.name: field
@@ -351,6 +361,7 @@ class StudioFieldService(models.AbstractModel):
                     "required": bool(info.get("required")),
                     "readonly": bool(info.get("readonly")),
                     "store": bool(info.get("store", True)),
+                    "selection": info.get("selection") or [],
                     "manual": bool(manual_field),
                 }
             )
@@ -359,6 +370,19 @@ class StudioFieldService(models.AbstractModel):
     @api.model
     def _field_info(self, field: models.Model) -> dict[str, Any]:
         """Serializa un campo para el cliente."""
+        selection: list[list[str]] = []
+        if field.ttype == "selection":
+            # `ir.model.fields.selection` es un texto con la lista de opciones;
+            # el renderer real la necesita para pintar el campo recién creado.
+            try:
+                options = safe_eval(field.selection or "[]", {"__builtins__": {}}) or []
+            except Exception:  # noqa: BLE001 - una opción corrupta no debe romper la paleta
+                options = []
+            selection = [
+                [str(value), str(label)]
+                for value, label in options
+                if value not in (None, "")
+            ]
         return {
             "id": field.id,
             "name": field.name,
@@ -367,6 +391,8 @@ class StudioFieldService(models.AbstractModel):
             "relation": field.relation or "",
             "required": field.required,
             "readonly": field.readonly,
+            "store": bool(field.store),
+            "selection": selection,
             "manual": field.state == "manual",
         }
 

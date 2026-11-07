@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from odoo import Command
 from odoo.exceptions import UserError, ValidationError
 from odoo.tests import TransactionCase, tagged
 from odoo.tests.common import new_test_user
@@ -40,6 +41,9 @@ class TestStudioViews(TransactionCase):
         self.assertFalse(data["customization"])
         self.assertEqual(data["operations"], [])
         self.assertTrue(any(field["name"] == "x_name" for field in data["fields"]))
+        self.assertIn("x_name", data["view_fields"])
+        self.assertIn(self.model_name, data["related_models"])
+        self.assertEqual(data["view_id"], self.base_view_id)
 
     def test_preview_operations_returns_extension_arch(self):
         result = self.service.preview_operations(self.model_name, "form", [self._add_node()])
@@ -95,6 +99,35 @@ class TestStudioViews(TransactionCase):
         result = self.service.save_customization(self.model_name, "form", [operation])
         combined = self.env[self.model_name].get_view(result["base_view_id"], "form")["arch"]
         self.assertNotIn('name="x_name"', combined)
+
+    def test_move_field_is_stored_as_remove_plus_add(self):
+        """Mover un campo se guarda como eliminar e insertar, en ese orden."""
+        operations = [
+            {
+                "op_type": "remove_node",
+                "target_xpath": "/form[1]/sheet[1]/group[1]/field[1]",
+                "position": "replace",
+            },
+            {
+                "op_type": "add_node",
+                "target_xpath": "/form[1]/sheet[1]/group[1]/field[1]",
+                "position": "after",
+                "node_xml": '<field name="x_name"/>',
+            },
+        ]
+        result = self.service.save_customization(self.model_name, "form", operations)
+        combined = self.env[self.model_name].get_view(result["base_view_id"], "form")["arch"]
+        self.assertEqual(combined.count('name="x_name"'), 1)
+        self.assertLess(
+            combined.index('name="x_company_id"'),
+            combined.index('name="x_name"'),
+            "x_name debe quedar después de x_company_id",
+        )
+        data = self.service.get_editor_data(self.model_name, "form")
+        self.assertEqual(
+            [operation["op_type"] for operation in data["operations"]],
+            ["remove_node", "add_node"],
+        )
 
     def test_set_attribute_operation(self):
         result = self.service.save_customization(
@@ -272,3 +305,56 @@ class TestStudioViews(TransactionCase):
         self.assertFalse(extension.active)
         customization = self.env["studio.customization"].browse(result["customization_id"])
         self.assertEqual(customization.state, "draft")
+
+
+@tagged("post_install", "-at_install", "atlas_studio")
+class TestStudioHeaderButtonAction(TransactionCase):
+    """Prueba el método genérico que ejecutan los smart buttons de Studio."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.country = cls.env.ref("base.es")
+        cls.category = cls.env["res.partner.category"].create({"name": "Atlas botón"})
+        cls.partner = cls.env["res.partner"].create(
+            {
+                "name": "Atlas Partner",
+                "country_id": cls.country.id,
+                "category_id": [Command.set([cls.category.id])],
+            }
+        )
+        cls.child = cls.env["res.partner"].create(
+            {"name": "Atlas Child", "parent_id": cls.partner.id}
+        )
+
+    def test_many2one_opens_record_form(self):
+        action = self.partner.atlas_open_related_record("country_id")
+        self.assertEqual(action["type"], "ir.actions.act_window")
+        self.assertEqual(action["res_model"], "res.country")
+        self.assertEqual(action["res_id"], self.country.id)
+        self.assertEqual(action["view_mode"], "form")
+
+    def test_one2many_opens_filtered_list(self):
+        action = self.partner.atlas_open_related_record("child_ids")
+        self.assertEqual(action["res_model"], "res.partner")
+        self.assertEqual(action["view_mode"], "list,form")
+        expected = [("id", "in", self.partner.child_ids.ids)]
+        self.assertEqual(action["domain"], expected)
+
+    def test_many2many_opens_filtered_list(self):
+        action = self.partner.atlas_open_related_record("category_id")
+        self.assertEqual(action["res_model"], "res.partner.category")
+        self.assertEqual(action["domain"], [("id", "in", [self.category.id])])
+
+    def test_empty_relation_raises(self):
+        empty = self.env["res.partner"].create({"name": "Sin país"})
+        with self.assertRaises(UserError):
+            empty.atlas_open_related_record("country_id")
+        with self.assertRaises(UserError):
+            empty.atlas_open_related_record("child_ids")
+
+    def test_non_relational_and_unknown_fields_are_rejected(self):
+        with self.assertRaises(UserError):
+            self.partner.atlas_open_related_record("name")
+        with self.assertRaises(UserError):
+            self.partner.atlas_open_related_record("x_atlas_missing_field")

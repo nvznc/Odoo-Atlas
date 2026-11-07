@@ -1,0 +1,323 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+
+    <!-- Vista previa navegable: un <form> o un <list> del arch. -->
+    <t t-name="atlas_odoo_studio.PreviewView">
+        <t t-if="kind === 'form'">
+            <div class="o_atlas_preview o_atlas_preview_form" t-att-data-atlas-node="node.path"
+                 t-att-data-atlas-selected="selectedAttr">
+                <div class="o_atlas_form_header" t-if="headerNode">
+                    <div class="o_atlas_form_buttons">
+                        <button type="button" class="o_atlas_btn" disabled="disabled"
+                                t-foreach="headerButtons" t-as="child" t-key="child.path">
+                            <i class="fa" t-if="child.attrs.icon" t-att-class="'fa-' + child.attrs.icon"/>
+                            <span t-if="child.attrs.string" t-esc="child.attrs.string"/>
+                        </button>
+                    </div>
+                    <div class="o_atlas_statusbar" t-if="statusField">
+                        <span class="o_atlas_statusbar_item o_atlas_statusbar_active" t-esc="statusField.string"/>
+                    </div>
+                </div>
+                <div class="o_atlas_form_body">
+                    <PreviewNode t-foreach="bodyChildren" t-as="child" t-key="child.path"
+                                 node="child" studio="studio"/>
+                    <div class="o_atlas_sheet_empty" t-if="!bodyChildren.length">
+                        <i class="fa fa-arrows"/>
+                        <span>Arrastra campos desde el panel izquierdo hasta aquí</span>
+                    </div>
+                </div>
+            </div>
+        </t>
+
+        <t t-elif="kind === 'list'">
+            <div class="o_atlas_preview o_atlas_preview_list">
+                <table class="o_atlas_table">
+                    <thead>
+                        <tr>
+                            <th t-foreach="listFields" t-as="column" t-key="column.path"
+                                class="o_atlas_table_head"
+                                t-att-data-atlas-node="column.path"
+                                t-att-data-atlas-field="column.attrs.name"
+                                t-att-data-atlas-selected="column.path === studio.state.selectedPath ? '1' : '0'"
+                                t-att-title="column.string">
+                                <span class="o_atlas_table_title" t-esc="column.string"/>
+                                <i class="fa fa-caret-down o_atlas_table_sort"/>
+                            </th>
+                            <th class="o_atlas_table_append" t-att-data-atlas-node="node.path"
+                                title="Suelta un campo aquí para añadirlo al final">
+                                <i class="fa fa-plus"/>
+                            </th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr t-foreach="rows" t-as="row" t-key="row_index">
+                            <td t-foreach="listFields" t-as="column" t-key="column.path"
+                                t-att-data-atlas-node="column.path"
+                                t-att-data-atlas-selected="column.path === studio.state.selectedPath ? '1' : '0'">
+                                <span class="o_atlas_table_value" t-if="cellText(column, row)"
+                                      t-esc="cellText(column, row)"/>
+                                <span class="o_atlas_value_empty" t-else="">—</span>
+                            </td>
+                            <td class="o_atlas_table_append"/>
+                        </tr>
+                    </tbody>
+                </table>
+                <div class="o_atlas_sheet_empty" t-if="!listFields.length">
+                    <i class="fa fa-arrows"/>
+                    <span>Arrastra campos hasta la cabecera de la lista</span>
+                </div>
+            </div>
+        </t>
+
+        <t t-else="">
+            <div class="o_atlas_preview o_atlas_preview_unsupported">
+                <i class="fa fa-eye-slash"/>
+                <p>
+                    La vista previa interactiva está disponible para formularios y listas.
+                    Usa la pestaña <strong>Estructura</strong> para editar esta vista.
+                </p>
+            </div>
+        </t>
+    </t>
+
+    <!-- Vista real compilada por Odoo (formulario, lista o kanban). -->
+    <t t-name="atlas_odoo_studio.StudioRealView">
+        <div t-att-class="hostClasses" t-ref="host">
+            <View t-if="canRender" t-props="viewProps" t-key="state.previewRevision"/>
+            <div class="o_atlas_real_view_loading" t-else="">
+                <i class="fa fa-circle-o-notch fa-spin"/>
+                <span>Preparando la vista...</span>
+            </div>
+        </div>
+    </t>
+
+    <!-- Nodo recursivo del arch. -->
+    <t t-name="atlas_odoo_studio.PreviewNode">
+        <t t-if="node.kind === 'sheet'">
+            <div class="o_atlas_sheet" t-att-data-atlas-node="node.path" t-att-data-atlas-selected="selectedAttr">
+                <PreviewNode t-foreach="node.children" t-as="child" t-key="child.path"
+                             node="child" studio="studio"/>
+                <div class="o_atlas_sheet_empty" t-if="!node.children.length">
+                    <i class="fa fa-arrows"/>
+                    <span>Arrastra campos a la hoja</span>
+                </div>
+            </div>
+        </t>
+
+        <t t-elif="node.kind === 'group'">
+            <div class="o_atlas_group" t-att-data-atlas-node="node.path" t-att-data-atlas-selected="selectedAttr" t-att-style="groupStyle">
+                <t t-foreach="cells" t-as="cell" t-key="cell.key">
+                    <div t-if="cell.node.kind === 'newline'" class="o_atlas_newline"
+                         t-att-style="cell.style"/>
+                    <div t-elif="cell.node.kind === 'separator'" class="o_atlas_separator"
+                         t-att-data-atlas-node="cell.node.path" t-att-style="cell.style">
+                        <span t-esc="cell.node.string"/>
+                    </div>
+                    <div t-else="" class="o_atlas_cell" t-att-data-atlas-cell="'1'"
+                         t-att-style="cell.style">
+                        <PreviewNode node="cell.node" studio="studio" layout="'group'"/>
+                    </div>
+                </t>
+                <div class="o_atlas_group_empty" t-if="!node.children.length">
+                    <i class="fa fa-arrows"/>
+                    <span>Arrastra campos al grupo</span>
+                </div>
+            </div>
+        </t>
+
+        <t t-elif="node.kind === 'field'">
+            <div t-att-class="fieldClasses" t-att-data-atlas-node="node.path" t-att-data-atlas-selected="selectedAttr"
+                 t-att-data-atlas-field="node.attrs.name"
+                 t-att-draggable="draggable ? 'true' : 'false'" t-att-title="fieldTitle">
+                <label class="o_atlas_label" t-if="showLabel" t-esc="node.string"/>
+                <div class="o_atlas_value_box">
+                    <span class="o_atlas_checkbox" t-if="value.checkbox">
+                        <i class="fa" t-att-class="value.checked ? 'fa-check-square-o' : 'fa-square-o'"/>
+                    </span>
+                    <span class="o_atlas_value_empty" t-elif="value.empty">—</span>
+                    <span class="o_atlas_value" t-else="" t-esc="value.text"/>
+                </div>
+                <div class="o_atlas_subview" t-if="node.children.length">
+                    <i class="fa fa-table"/>
+                    <span>subvista <t t-esc="node.children[0].tag"/></span>
+                </div>
+            </div>
+        </t>
+
+        <t t-elif="node.kind === 'notebook'">
+            <div class="o_atlas_notebook" t-att-data-atlas-node="node.path" t-att-data-atlas-selected="selectedAttr">
+                <div class="o_atlas_notebook_tabs" t-if="node.children.length">
+                    <span t-foreach="node.children" t-as="page" t-key="page.path"
+                          t-att-class="page_index === 0 ? 'o_atlas_notebook_tab o_atlas_active' : 'o_atlas_notebook_tab'"
+                          t-esc="page.string || page.attrs.name"/>
+                </div>
+                <div class="o_atlas_notebook_body">
+                    <PreviewNode t-foreach="node.children" t-as="page" t-key="page.path"
+                                 node="page" studio="studio"/>
+                </div>
+            </div>
+        </t>
+
+        <t t-elif="node.kind === 'page'">
+            <div class="o_atlas_page" t-att-data-atlas-node="node.path" t-att-data-atlas-selected="selectedAttr">
+                <div class="o_atlas_page_title" t-esc="node.string || node.attrs.name"/>
+                <PreviewNode t-foreach="node.children" t-as="child" t-key="child.path"
+                             node="child" studio="studio"/>
+            </div>
+        </t>
+
+        <t t-elif="node.kind === 'separator'">
+            <div class="o_atlas_separator" t-att-data-atlas-node="node.path" t-att-data-atlas-selected="selectedAttr">
+                <span t-esc="node.string"/>
+            </div>
+        </t>
+
+        <t t-elif="node.kind === 'label'">
+            <div class="o_atlas_static_label" t-att-data-atlas-node="node.path" t-att-data-atlas-selected="selectedAttr" t-esc="node.string"/>
+        </t>
+
+        <t t-elif="node.kind === 'button'">
+            <button type="button" class="o_atlas_btn" disabled="disabled"
+                    t-att-data-atlas-node="node.path">
+                <i class="fa" t-if="node.attrs.icon" t-att-class="'fa-' + node.attrs.icon"/>
+                <span t-esc="node.attrs.string"/>
+            </button>
+        </t>
+
+        <t t-elif="node.kind === 'block' or node.kind === 'generic'">
+            <div class="o_atlas_block" t-att-data-atlas-node="node.path" t-att-data-atlas-selected="selectedAttr">
+                <span class="o_atlas_block_text" t-if="!node.children.length" t-esc="node.string"/>
+                <PreviewNode t-foreach="node.children" t-as="child" t-key="child.path"
+                             node="child" studio="studio"/>
+            </div>
+        </t>
+
+        <t t-elif="node.kind === 'header' or node.kind === 'footer'">
+            <div class="o_atlas_block" t-att-data-atlas-node="node.path" t-att-data-atlas-selected="selectedAttr">
+                <PreviewNode t-foreach="node.children" t-as="child" t-key="child.path"
+                             node="child" studio="studio"/>
+            </div>
+        </t>
+
+        <t t-elif="node.kind === 'template'">
+            <div class="o_atlas_block" t-att-data-atlas-node="node.path" t-att-data-atlas-selected="selectedAttr">
+                <span class="o_atlas_block_text" t-esc="'plantilla ' + (node.attrs['t-name'] || '')"/>
+            </div>
+        </t>
+
+        <t t-else="">
+            <div class="o_atlas_block" t-att-data-atlas-node="node.path" t-att-data-atlas-selected="selectedAttr">
+                <span class="o_atlas_block_text" t-esc="'&lt;' + node.tag + '&gt;'"/>
+                <PreviewNode t-foreach="node.children" t-as="child" t-key="child.path"
+                             node="child" studio="studio"/>
+            </div>
+        </t>
+    </t>
+
+    <!-- Barra de botones de la cabecera del formulario (solo lectura). -->
+    <t t-name="atlas_odoo_studio.StudioHeaderButtons">
+        <div class="o_atlas_header_bar" t-if="visible">
+            <div class="o_atlas_header_bar_label">
+                <i class="fa fa-hand-pointer-o"/>
+                <span>Botones de cabecera</span>
+                <span class="o_atlas_badge">solo lectura</span>
+            </div>
+            <div class="o_atlas_header_bar_buttons">
+                <button type="button" class="o_atlas_header_add"
+                        title="Añadir un botón nuevo a la cabecera"
+                        t-on-click.stop="addButton">
+                    <i class="fa fa-plus"/>
+                </button>
+                <div t-foreach="buttons" t-as="button" t-key="button.path"
+                     t-att-class="buttonClass(button)" role="button" tabindex="0"
+                     t-att-data-atlas-header-button="button.path"
+                     t-att-title="button.label + (button.created ? ' · botón de Studio' : ' · solo lectura')"
+                     t-on-click.stop="() => this.select(button)">
+                    <span class="o_atlas_header_button_icon">
+                        <i t-att-class="'fa fa-fw ' + button.icon"/>
+                    </span>
+                    <span class="o_atlas_header_button_info">
+                        <span class="o_atlas_header_button_value" t-esc="valueFor(button)"/>
+                        <span class="o_atlas_header_button_label" t-esc="button.label"/>
+                    </span>
+                    <span t-if="button.created"
+                          class="o_atlas_header_button_lock o_atlas_header_button_created"
+                          title="Botón creado por Studio · se puede eliminar">
+                        <i class="fa fa-magic"/>
+                    </span>
+                    <span t-else="" class="o_atlas_header_button_lock" title="Solo lectura">
+                        <i class="fa fa-lock"/>
+                    </span>
+                </div>
+                <div class="o_atlas_header_empty" t-if="!buttons.length">
+                    Sin botones todavía. Pulsa «+» para crear el primero.
+                </div>
+            </div>
+        </div>
+    </t>
+
+    <!-- Línea que indica dónde caerá el campo. -->
+    <t t-name="atlas_odoo_studio.DropIndicator">
+        <div class="o_atlas_drop_line" t-if="visible"
+             t-att-class="'o_atlas_drop_line o_atlas_drop_line_' + orientation"
+             t-att-style="style">
+            <span class="o_atlas_drop_line_cap o_atlas_drop_line_cap_start"/>
+            <span class="o_atlas_drop_line_cap o_atlas_drop_line_cap_end"/>
+            <span class="o_atlas_drop_line_label" t-esc="label"/>
+        </div>
+    </t>
+
+    <!-- Árbol de estructura (respaldo y vistas sin previsualización). -->
+    <t t-name="atlas_odoo_studio.ArchNode">
+        <div class="o_atlas_node">
+            <div t-att-class="isSelected ? 'o_atlas_node_line o_atlas_node_selected' : 'o_atlas_node_line'"
+                 t-on-click="select">
+                <span class="o_atlas_node_caret" t-if="node.children.length">&#9662;</span>
+                <span class="o_atlas_node_caret o_atlas_node_caret_empty" t-else=""/>
+                <span class="o_atlas_node_tag">&lt;<t t-esc="node.tag"/>&gt;</span>
+                <span class="o_atlas_node_name" t-if="node.attrs.name" t-esc="node.attrs.name"/>
+                <span class="o_atlas_node_string" t-if="node.string" t-esc="node.string"/>
+            </div>
+            <div class="o_atlas_node_children" t-if="node.children.length">
+                <ArchNode t-foreach="node.children" t-as="child" t-key="child.path"
+                          node="child" studio="studio"/>
+            </div>
+        </div>
+    </t>
+
+    <!-- Lienzo: previsualización con arrastrar y soltar, o estructura. -->
+    <t t-name="atlas_odoo_studio.StudioCanvas">
+        <div class="o_atlas_viewport" t-ref="viewport"
+             t-att-class="{'o_atlas_viewport_dragging': !!state.drag}"
+             t-on-pointerdown="onPointerDown"
+             t-on-dragover="onDragOver" t-on-drop="onDrop" t-on-dragleave="onDragLeave"
+             t-on-dragstart="onDragStart" t-on-dragend="onDragEnd" t-on-click="onClick">
+
+            <t t-if="state.canvasMode === 'structure'">
+                <div class="o_atlas_tree">
+                    <ArchNode t-if="state.tree" node="state.tree" studio="studio"/>
+                    <div class="o_atlas_sheet_empty" t-else="">
+                        <i class="fa fa-sitemap"/>
+                        <span>Cargando la estructura de la vista...</span>
+                    </div>
+                </div>
+            </t>
+
+            <t t-elif="state.preview">
+                <div class="o_atlas_preview_scroll">
+                    <StudioHeaderButtons t-if="isRealPreview and state.previewKind === 'form'" studio="studio"/>
+                    <StudioRealView t-if="isRealPreview" studio="studio"/>
+                    <PreviewView t-else="" node="state.preview.root" studio="studio"/>
+                </div>
+            </t>
+
+            <div class="o_atlas_sheet_empty" t-else="">
+                <i class="fa fa-circle-o-notch fa-spin"/>
+                <span>Cargando la vista...</span>
+            </div>
+
+            <DropIndicator studio="studio"/>
+        </div>
+    </t>
+
+</templates>

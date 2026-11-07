@@ -385,6 +385,36 @@ class StudioViewService(models.AbstractModel):
         ]
 
     @api.model
+    def _load_view_payload(
+        self,
+        model_name: str,
+        view_type: str,
+        base_view: models.Model,
+        extension: models.Model | None = None,
+    ) -> tuple[str, dict[str, Any]]:
+        """Carga el arch combinado sin la extensión generada por Atlas.
+
+        Odoo CE no implementa el contexto ``studio_exclude_view_id`` que usa
+        Odoo Enterprise. Para que el editor siempre reciba la vista base (y no
+        vuelva a aplicar sus propias operaciones), la extensión se desactiva
+        temporalmente mientras se calcula el arch combinado. La escritura y la
+        restauración ocurren dentro de la misma transacción, por lo que otras
+        transacciones no ven el cambio.
+        """
+        extension_was_active = bool(extension and extension.exists() and extension.active)
+        try:
+            if extension_was_active:
+                extension.sudo().write({"active": False})
+                self.env.registry.clear_cache()
+            result = self.env[model_name].sudo().get_views([[base_view.id, view_type]])
+        finally:
+            if extension_was_active:
+                extension.sudo().write({"active": True})
+                self.env.registry.clear_cache()
+        view = (result.get("views") or {}).get(view_type) or {}
+        return view.get("arch") or "", result.get("models") or {}
+
+    @api.model
     def get_editor_data(
         self,
         model_name: str,
@@ -406,12 +436,36 @@ class StudioViewService(models.AbstractModel):
             ],
             limit=1,
         )
-        excluded = customization.extension_view_id.id if customization else False
-        context = {"studio_exclude_view_id": excluded} if excluded else {}
-        result = (
-            self.env[model_name].sudo().with_context(**context).get_view(base_view.id, view_type)
+        arch, related_models = self._load_view_payload(
+            model_name,
+            view_type,
+            base_view,
+            customization.extension_view_id if customization else None,
         )
-        arch = result.get("arch") or ""
+        # El arch base no contiene los campos que añaden las operaciones de
+        # Atlas. Para que el compilador real de Odoo pueda resolverlos, el
+        # diccionario del modelo principal se completa con todos sus campos.
+        attributes = self.env["ir.ui.view"].sudo()._get_view_field_attributes()
+        view_fields = self.env[model_name].sudo().fields_get(attributes=attributes)
+        related_models = dict(related_models)
+        related_models[model_name] = {
+            **(related_models.get(model_name) or {}),
+            "fields": view_fields,
+        }
+        # Los campos x2many con subvista en línea necesitan la descripción del
+        # modelo relacionado. `get_views` solo devuelve los modelos que aparecen
+        # en el arch; completamos los que falten para que el compilador real no
+        # reciba una referencia sin metadatos.
+        for field in list(view_fields.values()):
+            relation = field.get("relation")
+            if not relation or relation in related_models:
+                continue
+            try:
+                related_models[relation] = {
+                    "fields": self.env[relation].sudo().fields_get(attributes=attributes)
+                }
+            except (KeyError, AccessError):
+                continue
         operations = []
         if customization:
             operations = [
@@ -433,8 +487,11 @@ class StudioViewService(models.AbstractModel):
             "view_type": view_type,
             "base_view_id": base_view.id,
             "base_view_name": base_view.name,
+            "view_id": base_view.id,
             "arch": arch,
             "fields": self.env["studio.field.service"].get_fields(model_name),
+            "view_fields": view_fields,
+            "related_models": related_models,
             "views": self.get_views(model_name, view_type),
             "customization": {
                 "id": customization.id,
