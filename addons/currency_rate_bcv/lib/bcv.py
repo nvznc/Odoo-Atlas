@@ -19,8 +19,6 @@ BCV_URL = "https://www.bcv.org.ve/"
 BCV_DATE_FORMAT = "%Y-%m-%dT%H:%M:%S%z"
 HTTP_TIMEOUT = 25
 _CERT_DIR = os.path.join(os.path.dirname(__file__), "certs")
-_ROOT_CERT = os.path.join(_CERT_DIR, "SectigoPublicServerAuthenticationRootR46.pem")
-_INTERMEDIATE_CERT = os.path.join(_CERT_DIR, "SectigoPublicServerAuthenticationCADVR36.pem")
 _NUMERIC_RE = re.compile(r"^\d+(?:\.\d+)?$")
 
 
@@ -40,11 +38,16 @@ class BCVRate(TypedDict):
 def _ssl_context() -> ssl.SSLContext:
     """Construye el contexto SSL con la cadena de certificados del BCV."""
     context = ssl.create_default_context()
-    for cert in (_ROOT_CERT, _INTERMEDIATE_CERT):
-        if not os.path.exists(cert):
-            _logger.warning("Certificado no encontrado: %s", cert)
+    if not os.path.isdir(_CERT_DIR):
+        _logger.warning("No se encontró el directorio de certificados: %s", _CERT_DIR)
+        return context
+    for name in sorted(os.listdir(_CERT_DIR)):
+        if not name.lower().endswith(".pem"):
             continue
-        context.load_verify_locations(cafile=cert)
+        try:
+            context.load_verify_locations(cafile=os.path.join(_CERT_DIR, name))
+        except (OSError, ssl.SSLError) as exc:
+            _logger.warning("No se pudo cargar el certificado %s: %s", name, exc)
     return context
 
 

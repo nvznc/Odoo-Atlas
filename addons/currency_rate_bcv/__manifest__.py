@@ -1,6 +1,6 @@
 {
     "name": "BCV Currency Rate",
-    "version": "19.0.1.0.0",
+    "version": "19.0.1.0.1",
     "summary": "Actualiza la tasa oficial VES/USD desde bcv.org.ve",
     "description": """
 Actualiza la tasa de cambio oficial del Banco Central de Venezuela (BCV)
