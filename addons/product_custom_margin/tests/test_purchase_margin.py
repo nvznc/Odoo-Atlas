@@ -115,9 +115,153 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
             bill.action_post()
         return bill
 
+    def _create_taxed_product(self, name="Producto con IVA 16"):
+        base_tax = self.company.account_sale_tax_id or self.env["account.tax"].search(
+            [
+                ("company_id", "=", self.company.id),
+                ("type_tax_use", "=", "sale"),
+                ("amount_type", "=", "percent"),
+            ],
+            limit=1,
+        )
+        if not base_tax:
+            self.skipTest("La compañía de prueba no tiene impuesto de venta")
+        sale_tax = base_tax.copy(
+            {
+                "name": "IVA venta 16% prueba (Custom Margin)",
+                "amount": 16.0,
+                "amount_type": "percent",
+                "type_tax_use": "sale",
+                "price_include_override": "tax_excluded",
+                "company_id": self.company.id,
+            }
+        )
+        product = self.env["product.product"].create(
+            {
+                "name": name,
+                "type": "consu",
+                "is_storable": True,
+                "uom_id": self.uom.id,
+                "purchase_ok": True,
+                "sale_ok": True,
+                "purchase_method": "purchase",
+                "categ_id": self.category_standard.id,
+                "standard_price": 0.0,
+                "list_price": 1.0,
+                "taxes_id": [Command.set(sale_tax.ids)],
+                "supplier_taxes_id": [Command.clear()],
+            }
+        )
+        return product, sale_tax
+
     # ------------------------------------------------------------------
     # Cálculo en la orden de compra
     # ------------------------------------------------------------------
+    def test_final_price_includes_tax_5_usd_30_percent(self):
+        """Costo 5 USD y 30 % de ganancia dan un precio final de 7,14 con IVA."""
+        product, old_tax = self._create_taxed_product()
+        order = self._create_margin_po(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        line = order.order_line
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.1428571429, places=6)
+        self.assertAlmostEqual(line.margin_sale_price_bs, 714.2857142857, places=4)
+        order.action_apply_margin_cost_and_price()
+
+        product.invalidate_recordset()
+        self.assertAlmostEqual(product.standard_price, 5.0, places=4)
+        self.assertAlmostEqual(product.list_price, 7.14, places=2)
+        self.assertAlmostEqual(product.margin_percent, (7.14 - 5.0) / 7.14 * 100.0, places=2)
+
+        sale_taxes = product.taxes_id.filtered(
+            lambda tax: tax.company_id == self.company and tax.type_tax_use == "sale"
+        )
+        self.assertEqual(len(sale_taxes), 1)
+        self.assertNotEqual(sale_taxes, old_tax)
+        self.assertNotIn(old_tax, product.taxes_id)
+        self.assertTrue(sale_taxes.price_include)
+        self.assertEqual(sale_taxes.price_include_override, "tax_included")
+        self.assertAlmostEqual(sale_taxes.amount, 16.0, places=2)
+
+        # El POS cobra 7,14 USD por unidad: el IVA ya está incluido.
+        tax_result = sale_taxes.compute_all(7.14, self.company.currency_id, 1.0)
+        self.assertAlmostEqual(tax_result["total_included"], 7.14, places=2)
+        self.assertAlmostEqual(tax_result["total_excluded"], 7.14 / 1.16, places=2)
+
+        # Reaplicar reutiliza el mismo impuesto incluido (no crea duplicados).
+        order.action_apply_margin_cost_and_price()
+        product.invalidate_recordset()
+        sale_taxes_again = product.taxes_id.filtered(
+            lambda tax: tax.company_id == self.company and tax.type_tax_use == "sale"
+        )
+        self.assertEqual(sale_taxes_again, sale_taxes)
+        duplicated = self.env["account.tax"].search_count(
+            [
+                ("company_id", "=", self.company.id),
+                ("type_tax_use", "=", "sale"),
+                ("amount", "=", 16.0),
+                ("price_include_override", "=", "tax_included"),
+            ]
+        )
+        self.assertEqual(duplicated, 1)
+
+    def test_bill_final_price_includes_tax(self):
+        """Validar la factura deja el precio final con IVA incluido listo para POS."""
+        product, old_tax = self._create_taxed_product("Producto factura con IVA")
+        bill = self._create_direct_bill(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+            post=True,
+        )
+        self.assertEqual(bill.state, "posted")
+        product.invalidate_recordset()
+        self.assertAlmostEqual(product.standard_price, 5.0, places=4)
+        self.assertAlmostEqual(product.list_price, 7.14, places=2)
+        self.assertNotIn(old_tax, product.taxes_id)
+        self.assertTrue(
+            product.taxes_id.filtered(
+                lambda tax: tax.company_id == self.company and tax.price_include
+            )
+        )
+
+    def test_final_price_rejects_multiple_sale_taxes(self):
+        """No aplica el precio si el producto tiene varios impuestos de venta."""
+        product, old_tax = self._create_taxed_product("Producto con dos impuestos")
+        second_tax = old_tax.copy(
+            {
+                "name": "IVA venta 8% prueba (Custom Margin)",
+                "amount": 8.0,
+                "price_include_override": "tax_excluded",
+            }
+        )
+        product.taxes_id = [Command.link(second_tax.id)]
+        order = self._create_margin_po(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        with self.assertRaises(UserError):
+            order.action_apply_margin_cost_and_price()
+        product.invalidate_recordset()
+        self.assertAlmostEqual(product.standard_price, 0.0, places=4)
+        self.assertAlmostEqual(product.list_price, 1.0, places=2)
+        self.assertIn(old_tax, product.taxes_id)
+
     def test_purchase_line_preview_formula(self):
         """Costo neto con descuento y precio con Binance/BCV y margen financiero."""
         order = self._create_margin_po()
@@ -375,6 +519,145 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
         self.assertAlmostEqual(self.margin_product.list_price, 1.0, places=2)
         with self.assertRaises(UserError):
             refund.action_apply_margin_cost_and_price()
+
+    # ------------------------------------------------------------------
+    # Reversión controlada al pasar a borrador / cancelar
+    # ------------------------------------------------------------------
+    def _assert_product_state(self, product, cost, list_price, company_tax):
+        product.invalidate_recordset()
+        self.assertAlmostEqual(product.standard_price, cost, places=4)
+        self.assertAlmostEqual(product.list_price, list_price, places=2)
+        company_taxes = product.taxes_id.filtered(
+            lambda tax: tax.type_tax_use == "sale" and tax.company_id == self.company
+        )
+        self.assertEqual(company_taxes, company_tax)
+
+    def test_bill_draft_and_cancel_revert_product(self):
+        """Pasar a borrador o cancelar restaura costo, precio e impuesto previos."""
+        product, old_tax = self._create_taxed_product("Producto rollback")
+        bill = self._create_direct_bill(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+            post=True,
+        )
+        product.invalidate_recordset()
+        applied_tax = product.taxes_id.filtered(
+            lambda tax: tax.type_tax_use == "sale" and tax.company_id == self.company
+        )
+        self.assertNotEqual(applied_tax, old_tax)
+        self.assertTrue(applied_tax.price_include)
+        self._assert_product_state(product, 5.0, 7.14, applied_tax)
+
+        Log = self.env["product.custom.margin.log"].sudo()
+        log = Log.search([("move_id", "=", bill.id)])
+        self.assertEqual(len(log), 1)
+        self.assertEqual(log.state, "applied")
+        self.assertAlmostEqual(log.old_list_price, 1.0, places=2)
+        self.assertAlmostEqual(log.new_list_price, 7.14, places=2)
+        self.assertEqual(log.old_company_tax_ids, old_tax)
+
+        bill.button_draft()
+        self.assertEqual(bill.state, "draft")
+        self._assert_product_state(product, 0.0, 1.0, old_tax)
+        log.invalidate_recordset()
+        self.assertEqual(log.state, "reverted")
+        self.assertTrue(log.reverted_at)
+
+        # Al volver a validar se reaplica y se reutiliza el mismo registro.
+        bill.action_post()
+        product.invalidate_recordset()
+        self.assertEqual(bill.state, "posted")
+        self._assert_product_state(product, 5.0, 7.14, applied_tax)
+        log.invalidate_recordset()
+        self.assertEqual(log.state, "applied")
+        self.assertEqual(Log.search_count([("move_id", "=", bill.id)]), 1)
+
+        bill.button_cancel()
+        self.assertEqual(bill.state, "cancel")
+        self._assert_product_state(product, 0.0, 1.0, old_tax)
+        log.invalidate_recordset()
+        self.assertEqual(log.state, "reverted")
+
+    def test_draft_apply_post_and_reset_keeps_original_state(self):
+        """Aplicar en borrador, validar y volver a borrador restaura el estado inicial."""
+        product, old_tax = self._create_taxed_product("Producto borrador rollback")
+        bill = self._create_direct_bill(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        bill.action_apply_margin_cost_and_price()
+        product.invalidate_recordset()
+        self.assertAlmostEqual(product.standard_price, 5.0, places=4)
+        self.assertAlmostEqual(product.list_price, 7.14, places=2)
+
+        bill.action_post()
+        bill.button_draft()
+        self._assert_product_state(product, 0.0, 1.0, old_tax)
+
+    def test_draft_apply_cancel_and_unlink_revert_product(self):
+        """Cancelar o eliminar una factura en borrador revierte lo aplicado."""
+        product, old_tax = self._create_taxed_product("Producto borrador cancelado")
+        bill = self._create_direct_bill(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        bill.action_apply_margin_cost_and_price()
+        bill.button_cancel()
+        self.assertEqual(bill.state, "cancel")
+        self._assert_product_state(product, 0.0, 1.0, old_tax)
+
+        draft_bill = self._create_direct_bill(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        draft_bill.action_apply_margin_cost_and_price()
+        product.invalidate_recordset()
+        self.assertAlmostEqual(product.list_price, 7.14, places=2)
+        draft_bill.unlink()
+        self.assertFalse(draft_bill.exists())
+        self._assert_product_state(product, 0.0, 1.0, old_tax)
+
+    def test_output_button_rolls_back_if_product_changed_after_posting(self):
+        """No revierte ni permite borrador si otro proceso cambió el producto."""
+        product, _old_tax = self._create_taxed_product("Producto con cambio posterior")
+        bill = self._create_direct_bill(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+            post=True,
+        )
+        product.product_tmpl_id.write({"list_price": 8.0})
+        with self.assertRaises(UserError):
+            bill.button_draft()
+        self.assertEqual(bill.state, "posted")
+        product.invalidate_recordset()
+        self.assertAlmostEqual(product.list_price, 8.0, places=2)
+        log = self.env["product.custom.margin.log"].sudo().search([("move_id", "=", bill.id)])
+        self.assertEqual(log.state, "applied")
 
     # ------------------------------------------------------------------
     # Tasa BCV y validaciones

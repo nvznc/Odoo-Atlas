@@ -25,8 +25,8 @@ Repositorio del proyecto Odoo Atlas.
   [README del addon](addons/atlas_odoo_studio/README.md) y la sección 15 de
   [CAMBIOS.md](CAMBIOS.md#15-addon-atlas-odoo-studio--previsualización-real-arrastrar-y-soltar-y-smart-buttons-2026-11-07).
 - `product_custom_margin`: margen financiero del producto y cálculo del precio
-  de venta desde compras con tasa Binance manual, tasa BCV y ganancia
-  financiera; actualiza costo en Inventario y precio de venta en Producto para
-  el POS. Ver el [README del addon](addons/product_custom_margin/README.md) y
-  la sección 16 de
-  [CAMBIOS.md](CAMBIOS.md#16-addon-custom-margin-de-compras-inventario-y-pos-2026-12-19).
+  final de venta con IVA incluido desde compras, usando tasa Binance manual
+  (promedio P2P), tasa BCV y ganancia financiera; actualiza costo en Inventario
+  y precio final en Producto para el POS. Ver el
+  [README del addon](addons/product_custom_margin/README.md) y la sección 17 de
+  [CAMBIOS.md](CAMBIOS.md#17-precio-final-con-iva-incluido-y-preparación-para-producción-2026-12-19).

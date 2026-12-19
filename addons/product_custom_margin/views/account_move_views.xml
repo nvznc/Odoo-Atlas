@@ -46,9 +46,10 @@
                     </group>
                     <div colspan="2" class="text-muted">
                         Costo ajustado = Costo unitario USD × Tasa Binance / Tasa BCV.
-                        Precio de venta = Costo ajustado / (1 − Ganancia / 100).
+                        Precio final = Costo ajustado / (1 − Ganancia / 100).
                         Al validar la factura se actualizan el costo en Inventario y el precio
-                        de venta en USD sin IVA. Puede editar el costo unitario en la línea.
+                        final en USD con IVA incluido (el impuesto de venta del producto se
+                        configura como IVA incluido). Puede editar el costo unitario en la línea.
                     </div>
                 </group>
             </xpath>

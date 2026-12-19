@@ -1325,3 +1325,112 @@ financiera.
    de la primera orden; validar si se requiere una factura por orden.
 6. Sincronizar en el repositorio la versión VEF/EUR de `currency_rate_bcv`
    desplegada en `C:\odoo\addons` si se desea que el CI reproduzca producción.
+
+---
+
+## 17. Precio final con IVA incluido y preparación para producción (2026-12-19)
+
+Ajuste solicitado tras confirmar el negocio:
+
+1. La ganancia financiera es margen sobre el precio final:
+   `Costo 5 USD, ganancia 30 % -> 5 / 0,70 = 7,1428 -> precio final 7,14 USD`.
+2. El precio calculado debe ser el **precio final que paga el cliente con IVA
+   incluido** (no 7,14 + 16 % = 8,29).
+3. La tasa Binance es el **promedio P2P de compra de USDT** en bolívares,
+   escrita manualmente en cada documento.
+4. Todas las categorías usan costeo **Precio estándar**.
+5. Si se requiere, revertir el efecto al pasar una factura validada a borrador
+   (decisión confirmada: sí; ver pendiente de implementación en 17.6).
+
+### 17.1 Cambio implementado (versión `19.0.3.0.0`)
+
+- La fórmula no cambia en su aritmética, pero su resultado ahora se interpreta y
+  guarda como **precio final con IVA incluido**:
+  `Precio final = Costo ajustado / (1 − Ganancia / 100)`.
+- Al aplicar costo y precio a un producto, si su impuesto de venta de la
+  compañía es un único impuesto porcentual excluido (por ejemplo IVA 16 %), el
+  addon reutiliza o crea un impuesto equivalente con
+  `price_include_override = tax_included` (nombre `IVA 16% incluido`) y lo
+  asigna al producto en lugar del excluido para esa compañía. El impuesto
+  excluido original se conserva para otros productos.
+- Los impuestos de venta de otras compañías del producto no se modifican.
+- Si el producto ya tiene un impuesto incluido o exento 0 %, se mantiene.
+- Si el producto no tiene impuesto de venta en la compañía, no se agrega
+  ninguno y el precio final no incluye IVA.
+- Si hay varios impuestos de venta de la compañía o uno no porcentual, se lanza
+  `UserError` y no se actualiza el producto.
+- Columnas y textos actualizados a **Precio final (USD)** y **Precio final
+  (Bs)** en orden de compra y factura de proveedor.
+- Pruebas nuevas: costo 5 USD con IVA de venta 16 % y ganancia 30 % da
+  `list_price = 7,14`, impuesto del producto con `price_include=True`, el POS
+  cobra 7,14 (base 6,1552 + IVA 0,9848), reaplicar reutiliza el mismo impuesto,
+  factura directa produce el mismo resultado y varios impuestos de venta son
+  rechazados sin cambios en el producto.
+- **Reversión controlada implementada** con el modelo
+  `product.custom.margin.log` y ACL/regla por compañía:
+  - Al pasar a borrador, cancelar o eliminar una factura en borrador con
+    aplicación manual, se restauran `standard_price`, `list_price`,
+    `margin_percent` y los impuestos de venta de la compañía del producto.
+  - Antes de revertir se verifica que el producto conserve exactamente costo,
+    precio, ganancia e impuestos aplicados por esa factura. Si cambió por otro
+    proceso, se lanza `UserError` y no se permite la operación.
+  - Reaplicar en borrador o validar una factura ya aplicada actualiza el
+    resultado sin duplicar el historial ni perder el estado anterior original.
+  - La reversión restaura el maestro de producto; no deshace asientos contables
+    ni regularizaciones históricas de valoración.
+
+### 17.2 Configuración para producción
+
+- Compañía con moneda **USD**; moneda **VEF** activa; `account_price_include`
+  puede permanecer en `tax_excluded` porque el impuesto del producto usa el
+  override `tax_included`.
+- Tasa Binance manual: promedio P2P de **compra** de USDT en Bs.
+- Tasa BCV: actualizar `currency_rate_bcv` (o cargar manualmente) y pulsar
+  **Recargar BCV** en la orden/factura.
+- POS: `bcv_enabled`, `bcv_currency_id = VEF`, diario y listas en USD; recargar
+  datos del POS o abrir sesión nueva tras cambiar precios.
+- `pos_ve_fiscal`: el nuevo impuesto `IVA 16% incluido` debe mapearse a Tasa 1
+  con `tax_mode = included` y la Tasa 1 física de la impresora debe quedar
+  configurada como **incluida**. Si aún hay productos con el impuesto excluido
+  anterior, unificar el criterio fiscal antes de emitir facturas fiscales.
+- Productos: un solo impuesto de venta porcentual por compañía; método de costeo
+  Precio estándar en todas las categorías.
+
+### 17.3 Pruebas realizadas
+
+- Base temporal aislada `odoo_margin_test` desde `odoo_atlas` (8070 sin
+  modificar): upgrade a `19.0.3.0.0` y
+  `--test-tags /product_custom_margin`: **50 pruebas, 0 fallos, 0 errores**
+  (`24` de margen de producto y `26` de compras/facturas).
+- Reversión cubierta por pruebas: borrador/cancelación de factura validada,
+  botón en borrador + validación + borrador, cancelar/eliminar borrador aplicado
+  y bloqueo con `UserError` cuando el producto cambió después.
+- Ruff check y Ruff format check del addon: OK.
+- Validación XML de vistas y CSV de seguridad: OK.
+
+### 17.4 Despliegue en 8070 y paquete para la otra PC
+
+- Script listo para ejecutar como administrador:
+  `C:\Users\Antho\Downloads\odoo_atlas\instance\update_product_custom_margin.ps1`.
+  Copia el addon del repositorio, detiene `odoo-atlas-19.0`, ejecuta
+  `-u product_custom_margin` sobre `odoo_atlas`, reinicia el servicio y
+  restaura la versión anterior si la actualización falla.
+- Al cierre de esta sección la base `odoo_atlas` seguía en `19.0.1.1.0`. Desde
+  la sesión de desarrollo no se pudo elevar: sin administrador el servicio
+  devuelve acceso denegado y el intento con UAC fue cancelado. Ejecute el
+  script como administrador (o los comandos manuales del README del addon)
+  para aplicar `19.0.3.0.0` en el 8070.
+- Paquete para la otra PC: `C:\Users\Antho\Downloads\product_custom_margin_19.0.3.0.0.zip`
+  (descomprimir en `C:\odoo\addons`, ejecutar `-u product_custom_margin` si ya
+  está instalado o instalarlo desde Aplicaciones, y reiniciar Odoo).
+
+### 17.5 Pendientes / decisiones abiertas
+
+1. Confirmar si el negocio acepta que el margen del 30 % se calcule sobre el
+   precio final con IVA incluido (7,14) aunque el margen contable sobre la base
+   neta sea menor (el IVA recaudado no es ingreso).
+2. Configurar y probar el mapeo fiscal incluido en la impresora TFHKA antes de
+   emitir facturas fiscales en producción.
+3. En cargas masivas o concurrencia extrema, revisar si la reversión bloqueada
+   por cambio posterior del producto requiere un flujo de aprobación gerencial;
+   hoy se resuelve ajustando manualmente el producto o con nota de crédito.

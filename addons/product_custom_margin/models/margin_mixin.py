@@ -20,7 +20,8 @@ class ProductCustomMarginMixin(models.AbstractModel):
         digits=RATE_DIGITS,
         default=0.0,
         copy=True,
-        help="Precio manual de 1 USDT en bolívares según Binance P2P.\n"
+        help="Precio manual de 1 USDT en bolívares (por ejemplo, el promedio P2P "
+        "de compra de Binance).\n"
         "Se usa para convertir el costo en USD al costo de reposición en bolívares.",
     )
     margin_bcv_rate = fields.Float(
@@ -51,8 +52,9 @@ class ProductCustomMarginMixin(models.AbstractModel):
         digits=(16, 2),
         default=0.0,
         copy=True,
-        help="Margen financiero sobre el precio de venta (no es un recargo al costo).\n"
-        "Precio de venta = Costo ajustado / (1 - Ganancia / 100).\n"
+        help="Margen financiero sobre el precio final de venta (con IVA incluido).\n"
+        "No es un recargo al costo.\n"
+        "Precio final = Costo ajustado / (1 - Ganancia / 100).\n"
         "Debe ser menor a 100 %.",
     )
 
@@ -201,13 +203,15 @@ class ProductCustomMarginMixin(models.AbstractModel):
 
     @api.model
     def _margin_sale_price_from_cost(self, cost_usd, binance_rate, bcv_rate, margin_percent):
-        """Calcula el precio de venta en USD (sin IVA) con margen financiero.
+        """Calcula el precio final de venta (con IVA incluido) en USD.
 
         Fórmula:
             Costo ajustado = Costo USD * Tasa Binance / Tasa BCV
-            Precio venta   = Costo ajustado / (1 - Ganancia / 100)
+            Precio final   = Costo ajustado / (1 - Ganancia / 100)
 
-        Devuelve ``0.0`` si la tasa BCV no es válida.
+        Al aplicarlo, el producto queda con ese precio de lista y con su impuesto
+        de venta configurado como IVA incluido para que el POS cobre ese precio
+        final. Devuelve ``0.0`` si la tasa BCV no es válida.
         """
         if not bcv_rate or bcv_rate <= 0:
             return 0.0
@@ -217,14 +221,8 @@ class ProductCustomMarginMixin(models.AbstractModel):
         )
         return price or 0.0
 
-    def _margin_apply_product_costs(self, entries):
-        """Actualiza costo y precio de venta de los productos indicados.
-
-        ``entries`` es una lista de tuplas ``(producto, cantidad, costo_unitario)``.
-        Si un producto aparece varias veces se usa su costo promedio ponderado por
-        cantidad. Devuelve la cantidad de productos actualizados.
-        """
-        self.ensure_one()
+    def _margin_group_product_costs(self, entries):
+        """Agrupa ``(producto, cantidad, costo)`` por producto con costo promedio."""
         buckets = {}
         for product, quantity, cost in entries:
             if not product or not quantity or quantity <= 0 or not cost or cost <= 0:
@@ -235,17 +233,29 @@ class ProductCustomMarginMixin(models.AbstractModel):
             )
             bucket["value"] += cost * quantity
             bucket["quantity"] += quantity
+        return [
+            (bucket["product"], bucket["value"] / bucket["quantity"]) for bucket in buckets.values()
+        ]
 
+    def _margin_apply_product_costs(self, entries, grouped=None):
+        """Actualiza costo y precio final de los productos indicados.
+
+        ``entries`` es una lista de tuplas ``(producto, cantidad, costo_unitario)``.
+        Si un producto aparece varias veces se usa su costo promedio ponderado por
+        cantidad. ``grouped`` permite reutilizar la agrupación ya calculada.
+        Devuelve la cantidad de productos actualizados.
+        """
+        self.ensure_one()
+        grouped = grouped if grouped is not None else self._margin_group_product_costs(entries)
         updated = 0
-        for bucket in buckets.values():
-            cost = bucket["value"] / bucket["quantity"]
+        for product, cost in grouped:
             sale_price = self._margin_sale_price_from_cost(
                 cost,
                 self.margin_binance_rate,
                 self.margin_bcv_rate,
                 self.margin_percent,
             )
-            product = bucket["product"].with_company(self.company_id)
+            product = product.with_company(self.company_id)
             product._apply_margin_cost_and_price(cost, sale_price)
             updated += 1
         return updated

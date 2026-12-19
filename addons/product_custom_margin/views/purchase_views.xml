@@ -44,8 +44,10 @@
                     </group>
                     <div colspan="2" class="text-muted">
                         Costo ajustado = Costo unitario USD × Tasa Binance / Tasa BCV.
-                        Precio de venta = Costo ajustado / (1 − Ganancia / 100).
-                        El precio se guarda en USD sin IVA; el POS lo convierte a Bs con la tasa BCV.
+                        Precio final = Costo ajustado / (1 − Ganancia / 100).
+                        El precio final incluye el IVA: al aplicar, el impuesto de venta del
+                        producto se configura como IVA incluido. El POS cobra ese precio final
+                        en Bs con la tasa BCV.
                     </div>
                 </group>
             </xpath>

@@ -17,17 +17,18 @@ class PurchaseOrderLine(models.Model):
         "moneda de la compañía.",
     )
     margin_sale_price_usd = fields.Float(
-        string="Precio venta (USD)",
+        string="Precio final (USD)",
         digits=AMOUNT_DIGITS,
         compute="_compute_margin_amounts",
-        help="Precio de venta unitario en USD (sin IVA) calculado con las tasas "
-        "y la ganancia financiera de la cabecera de la orden.",
+        help="Precio de venta final unitario con IVA incluido, calculado con las "
+        "tasas y la ganancia financiera de la cabecera de la orden.",
     )
     margin_sale_price_bs = fields.Float(
-        string="Precio venta (Bs)",
+        string="Precio final (Bs)",
         digits=AMOUNT_DIGITS,
         compute="_compute_margin_amounts",
-        help="Precio de venta unitario en bolívares a la tasa BCV del documento.",
+        help="Precio de venta final unitario en bolívares (con IVA incluido) a la "
+        "tasa BCV del documento.",
     )
 
     def _get_margin_unit_cost_usd(self):

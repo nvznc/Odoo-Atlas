@@ -32,17 +32,18 @@ class AccountMoveLine(models.Model):
         "al costo del producto en Inventario y se recalcula su precio de venta.",
     )
     margin_sale_price_usd = fields.Float(
-        string="Precio venta (USD)",
+        string="Precio final (USD)",
         digits=AMOUNT_DIGITS,
         compute="_compute_margin_sale_prices",
-        help="Precio de venta unitario en USD (sin IVA) calculado con las tasas "
-        "y la ganancia financiera de la cabecera de la factura.",
+        help="Precio de venta final unitario con IVA incluido, calculado con las "
+        "tasas y la ganancia financiera de la cabecera de la factura.",
     )
     margin_sale_price_bs = fields.Float(
-        string="Precio venta (Bs)",
+        string="Precio final (Bs)",
         digits=AMOUNT_DIGITS,
         compute="_compute_margin_sale_prices",
-        help="Precio de venta unitario en bolívares a la tasa BCV de la factura.",
+        help="Precio de venta final unitario en bolívares (con IVA incluido) a la "
+        "tasa BCV de la factura.",
     )
 
     def _get_margin_unit_cost_usd_value(self):
