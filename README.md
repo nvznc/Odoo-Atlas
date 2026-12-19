@@ -24,9 +24,9 @@ Repositorio del proyecto Odoo Atlas.
   soltar y gestión de botones de cabecera. Ver el
   [README del addon](addons/atlas_odoo_studio/README.md) y la sección 15 de
   [CAMBIOS.md](CAMBIOS.md#15-addon-atlas-odoo-studio--previsualización-real-arrastrar-y-soltar-y-smart-buttons-2026-11-07).
-- `product_custom_margin`: margen financiero del producto y cálculo del precio
-  final de venta con IVA incluido desde compras, usando tasa Binance manual
-  (promedio P2P), tasa BCV y ganancia financiera; actualiza costo en Inventario
-  y precio final en Producto para el POS. Ver el
-  [README del addon](addons/product_custom_margin/README.md) y la sección 17 de
-  [CAMBIOS.md](CAMBIOS.md#17-precio-final-con-iva-incluido-y-preparación-para-producción-2026-12-19).
+- `product_custom_margin`: margen financiero del producto y cálculo por línea
+  de compras/facturas (costo unitario, % de ganancia, precio de venta, IVA y
+  precio final, todos editables); actualiza costo en Inventario, precio de venta
+  sin IVA e IVA excluido en Producto para el POS. Ver el
+  [README del addon](addons/product_custom_margin/README.md) y la sección 18 de
+  [CAMBIOS.md](CAMBIOS.md#18-cálculo-por-línea-campos-editables-y-filtrado-de-columnas-2026-12-19).

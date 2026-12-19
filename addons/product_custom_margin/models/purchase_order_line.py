@@ -2,37 +2,46 @@ from odoo import api, fields, models
 
 from .margin_mixin import AMOUNT_DIGITS
 
+CTX_LINE_SYNC = "product_custom_margin_line_sync"
+TRIGGER_FIELDS = frozenset(
+    {
+        "product_id",
+        "price_unit",
+        "discount",
+        "tax_ids",
+        "product_uom_id",
+        "currency_id",
+        "order_id",
+    }
+)
+
 
 class PurchaseOrderLine(models.Model):
-    """Vista previa del costo neto y del precio de venta calculado."""
+    """Costo, ganancia, precio de venta, IVA y precio final editables por línea."""
 
-    _inherit = "purchase.order.line"
+    _name = "purchase.order.line"
+    _inherit = ["purchase.order.line", "product.custom.margin.line.mixin"]
 
-    margin_unit_cost_usd = fields.Float(
-        string="Costo unitario (USD)",
-        digits=AMOUNT_DIGITS,
-        compute="_compute_margin_amounts",
-        help="Costo neto por unidad en la unidad del producto, en USD:\n"
-        "precio de la línea con descuento, sin impuestos y convertido a la "
-        "moneda de la compañía.",
-    )
-    margin_sale_price_usd = fields.Float(
-        string="Precio final (USD)",
-        digits=AMOUNT_DIGITS,
-        compute="_compute_margin_amounts",
-        help="Precio de venta final unitario con IVA incluido, calculado con las "
-        "tasas y la ganancia financiera de la cabecera de la orden.",
-    )
-    margin_sale_price_bs = fields.Float(
+    margin_final_price_bs = fields.Float(
         string="Precio final (Bs)",
         digits=AMOUNT_DIGITS,
-        compute="_compute_margin_amounts",
-        help="Precio de venta final unitario en bolívares (con IVA incluido) a la "
-        "tasa BCV del documento.",
+        compute="_compute_margin_final_price_bs",
+        help="Precio final unitario en bolívares a la tasa BCV de la orden.",
     )
 
-    def _get_margin_unit_cost_usd(self):
-        """Costo neto por unidad del producto en USD (sin impuestos)."""
+    def _margin_get_company(self):
+        """Compañía de la orden de compra."""
+        self.ensure_one()
+        return self.order_id.company_id or self.env.company
+
+    def _margin_get_rates(self):
+        """Tasas Binance y BCV de la cabecera de la orden."""
+        self.ensure_one()
+        order = self.order_id
+        return order.margin_binance_rate or 0.0, order.margin_bcv_rate or 0.0
+
+    def _get_margin_default_cost_usd(self):
+        """Costo neto por unidad en USD sugerido desde el precio de la línea."""
         self.ensure_one()
         if self.display_type or not self.product_id:
             return 0.0
@@ -64,38 +73,95 @@ class PurchaseOrderLine(models.Model):
         line_uom = self.product_uom_id or self.product_id.uom_id
         return line_uom._compute_quantity(self.product_qty, self.product_id.uom_id, round=False)
 
-    @api.depends(
-        "price_unit",
-        "price_subtotal",
-        "discount",
-        "tax_ids",
-        "product_qty",
-        "product_uom_id",
-        "product_id",
-        "currency_id",
-        "display_type",
-        "order_id.currency_id",
-        "order_id.date_order",
-        "order_id.company_id",
-        "order_id.margin_binance_rate",
-        "order_id.margin_bcv_rate",
-        "order_id.margin_percent",
-    )
-    def _compute_margin_amounts(self):
-        """Calcula el costo neto y el precio de venta de cada línea."""
+    @api.depends("margin_final_price_usd", "order_id.margin_bcv_rate")
+    def _compute_margin_final_price_bs(self):
+        """Convierte el precio final a bolívares con la tasa BCV de la orden."""
         for line in self:
-            order = line.order_id
-            cost = line._get_margin_unit_cost_usd()
-            line.margin_unit_cost_usd = cost
-            if cost > 0 and order and order._margin_can_apply():
-                sale_price = order._margin_sale_price_from_cost(
-                    cost,
-                    order.margin_binance_rate,
-                    order.margin_bcv_rate,
-                    order.margin_percent,
-                )
-                line.margin_sale_price_usd = sale_price
-                line.margin_sale_price_bs = sale_price * order.margin_bcv_rate
-            else:
-                line.margin_sale_price_usd = 0.0
-                line.margin_sale_price_bs = 0.0
+            line.margin_final_price_bs = (line.margin_final_price_usd or 0.0) * (
+                line.order_id.margin_bcv_rate or 0.0
+            )
+
+    def _prepare_account_move_line(self, move=False):
+        """Traslada costo, ganancia e IVA de la línea de compra a la factura."""
+        res = super()._prepare_account_move_line(move=move)
+        if not self.display_type and self.product_id:
+            res.update(
+                {
+                    "margin_unit_cost_usd": self.margin_unit_cost_usd,
+                    "margin_gain_percent": self.margin_gain_percent,
+                    "margin_tax_percent": self.margin_tax_percent,
+                }
+            )
+        return res
+
+    # ------------------------------------------------------------------
+    # Onchange: defaults y cálculo bidireccional en el formulario
+    # ------------------------------------------------------------------
+    @api.onchange("product_id")
+    def _onchange_margin_product(self):
+        """Al cambiar el producto toma costo, ganancia e IVA sugeridos del producto."""
+        for line in self:
+            line.margin_onchange_guard = "1"
+            line.margin_unit_cost_usd = line._get_margin_default_cost_usd()
+            line.margin_gain_percent = line._get_margin_default_gain_percent()
+            line.margin_tax_percent = line._get_margin_default_tax_percent()
+            line._margin_recalc_from_gain()
+
+    @api.onchange("price_unit", "discount", "tax_ids", "product_uom_id", "currency_id")
+    def _onchange_margin_purchase_inputs(self):
+        """Al cambiar datos de compra recalcula el costo sugerido y el precio."""
+        for line in self:
+            line.margin_onchange_guard = "1"
+            line.margin_unit_cost_usd = line._get_margin_default_cost_usd()
+            line._margin_recalc_from_gain()
+
+    @api.onchange("margin_unit_cost_usd")
+    def _onchange_margin_cost(self):
+        """Al cambiar el costo mantiene la ganancia y recalcula el precio."""
+        self._margin_onchange_dispatch("margin_unit_cost_usd")
+
+    @api.onchange("margin_gain_percent")
+    def _onchange_margin_gain(self):
+        """Al cambiar el % de ganancia recalcula precio de venta, IVA y final."""
+        self._margin_onchange_dispatch("margin_gain_percent")
+
+    @api.onchange("margin_sale_price_usd")
+    def _onchange_margin_sale_price(self):
+        """Al cambiar el precio de venta recalcula ganancia, IVA y precio final."""
+        self._margin_onchange_dispatch("margin_sale_price_usd")
+
+    @api.onchange("margin_tax_percent")
+    def _onchange_margin_tax_percent(self):
+        """Al cambiar el % de IVA recalcula el monto de IVA y el precio final."""
+        self._margin_onchange_dispatch("margin_tax_percent")
+
+    @api.onchange("margin_tax_amount_usd")
+    def _onchange_margin_tax_amount(self):
+        """Al cambiar el monto de IVA recalcula el % de IVA y el precio final."""
+        self._margin_onchange_dispatch("margin_tax_amount_usd")
+
+    @api.onchange("margin_final_price_usd")
+    def _onchange_margin_final_price(self):
+        """Al cambiar el precio final recalcula precio de venta y % de ganancia."""
+        self._margin_onchange_dispatch("margin_final_price_usd")
+
+    # ------------------------------------------------------------------
+    # ORM: inicialización y recálculo en create / write
+    # ------------------------------------------------------------------
+    @api.model_create_multi
+    def create(self, vals_list):
+        """Crea líneas inicializando los campos de margen si no se enviaron."""
+        lines = super().create(vals_list)
+        init_lines = lines.with_context(**{CTX_LINE_SYNC: True})
+        for line, vals in zip(init_lines, vals_list, strict=True):
+            line._margin_initialize_line(vals)
+        return lines
+
+    def write(self, vals):
+        """Recalcula los campos de margen cuando cambian entradas o se editan."""
+        product_changed = "product_id" in vals
+        res = super().write(vals)
+        if self.env.context.get(CTX_LINE_SYNC):
+            return res
+        self._margin_after_write(vals, TRIGGER_FIELDS, product_changed)
+        return res

@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- Orden de compra: tasas, ganancia y botón para aplicar a los productos -->
+    <!-- Orden de compra: tasas en cabecera, cálculo por línea y botón aplicar -->
     <record id="purchase_order_form_custom_margin" model="ir.ui.view">
         <field name="name">purchase.order.form.custom.margin</field>
         <field name="model">purchase.order</field>
@@ -24,7 +24,6 @@
                 >
                     <group name="custom_margin_inputs">
                         <field name="margin_binance_rate"/>
-                        <field name="margin_percent"/>
                     </group>
                     <group name="custom_margin_bcv">
                         <label for="margin_bcv_rate"/>
@@ -44,22 +43,47 @@
                     </group>
                     <div colspan="2" class="text-muted">
                         Costo ajustado = Costo unitario USD × Tasa Binance / Tasa BCV.
-                        Precio final = Costo ajustado / (1 − Ganancia / 100).
-                        El precio final incluye el IVA: al aplicar, el impuesto de venta del
-                        producto se configura como IVA incluido. El POS cobra ese precio final
-                        en Bs con la tasa BCV.
+                        En cada línea: Precio de venta = Costo ajustado / (1 − % de ganancia / 100);
+                        IVA = Precio de venta × IVA %; Precio final = Precio de venta + IVA.
+                        Al aplicar se actualizan costo, precio de venta sin IVA e impuesto de venta del producto.
                     </div>
                 </group>
             </xpath>
-            <xpath expr="//field[@name='order_line']/list/field[@name='price_unit']" position="after">
+
+            <!-- Columnas del cálculo por producto, en el orden solicitado -->
+            <xpath expr="//field[@name='order_line']/list/field[@name='product_uom_id']" position="after">
                 <field name="margin_unit_cost_usd" optional="show"/>
+                <field name="margin_gain_percent" optional="show"/>
                 <field name="margin_sale_price_usd" optional="show"/>
-                <field name="margin_sale_price_bs" optional="hide"/>
+                <field name="margin_tax_percent" optional="show"/>
+                <field name="margin_tax_amount_usd" optional="show"/>
+                <field name="margin_final_price_usd" optional="show"/>
+                <field name="margin_final_price_bs" optional="hide"/>
             </xpath>
+
+            <!-- Precio unitario e Importe quedan ocultos por defecto y se pueden mostrar con el filtro de campos -->
+            <xpath expr="//field[@name='order_line']/list/field[@name='price_unit']" position="attributes">
+                <attribute name="optional">hide</attribute>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/list/field[@name='tax_ids']" position="attributes">
+                <attribute name="optional">hide</attribute>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/list/field[@name='discount']" position="attributes">
+                <attribute name="optional">hide</attribute>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/list/field[@name='price_subtotal']" position="attributes">
+                <attribute name="optional">hide</attribute>
+            </xpath>
+
+            <!-- Formulario de línea embebido -->
             <xpath expr="//field[@name='order_line']/form//field[@name='price_unit']" position="after">
                 <field name="margin_unit_cost_usd"/>
+                <field name="margin_gain_percent"/>
                 <field name="margin_sale_price_usd"/>
-                <field name="margin_sale_price_bs"/>
+                <field name="margin_tax_percent"/>
+                <field name="margin_tax_amount_usd"/>
+                <field name="margin_final_price_usd"/>
+                <field name="margin_final_price_bs"/>
             </xpath>
         </field>
     </record>
@@ -70,10 +94,20 @@
         <field name="model">purchase.order.line</field>
         <field name="inherit_id" ref="purchase.purchase_order_line_tree"/>
         <field name="arch" type="xml">
-            <xpath expr="//field[@name='price_unit']" position="after">
+            <xpath expr="//field[@name='product_uom_id']" position="after">
                 <field name="margin_unit_cost_usd" optional="show"/>
+                <field name="margin_gain_percent" optional="show"/>
                 <field name="margin_sale_price_usd" optional="show"/>
-                <field name="margin_sale_price_bs" optional="hide"/>
+                <field name="margin_tax_percent" optional="show"/>
+                <field name="margin_tax_amount_usd" optional="show"/>
+                <field name="margin_final_price_usd" optional="show"/>
+                <field name="margin_final_price_bs" optional="hide"/>
+            </xpath>
+            <xpath expr="//field[@name='price_unit']" position="attributes">
+                <attribute name="optional">hide</attribute>
+            </xpath>
+            <xpath expr="//field[@name='price_subtotal']" position="attributes">
+                <attribute name="optional">hide</attribute>
             </xpath>
         </field>
     </record>
@@ -85,8 +119,12 @@
         <field name="arch" type="xml">
             <xpath expr="//field[@name='price_unit']" position="after">
                 <field name="margin_unit_cost_usd"/>
+                <field name="margin_gain_percent"/>
                 <field name="margin_sale_price_usd"/>
-                <field name="margin_sale_price_bs"/>
+                <field name="margin_tax_percent"/>
+                <field name="margin_tax_amount_usd"/>
+                <field name="margin_final_price_usd"/>
+                <field name="margin_final_price_bs"/>
             </xpath>
         </field>
     </record>

@@ -1,9 +1,9 @@
 {
     "name": "Custom Margin - Compras, Inventario y POS (Venezuela)",
-    "version": "19.0.3.0.0",
+    "version": "19.0.4.0.0",
     "category": "Purchases/Purchases",
-    "summary": "Costo de compras a Inventario y precio final con IVA incluido en USD "
-    "con tasas Binance/BCV y margen financiero, listo para POS.",
+    "summary": "Costo editable y cálculo por línea de ganancia, precio de venta, IVA "
+    "y precio final; aplica costo, precio e IVA a Inventario y Producto para POS.",
     "description": """
 Custom Margin - Compras, Inventario y POS (Venezuela)
 =====================================================
@@ -11,32 +11,35 @@ Custom Margin - Compras, Inventario y POS (Venezuela)
 Extiende el margen financiero de productos al flujo de compras:
 
 * En la orden de compra y en la factura de proveedor captura la tasa Binance
-  USDT manual (promedio P2P), toma la tasa BCV desde las tasas de Odoo
-  (VEF/VES) y aplica una ganancia financiera sobre el precio final de venta.
-* Calcula el precio final en USD (con IVA incluido) con la fórmula::
+  USDT manual (promedio P2P) y toma la tasa BCV desde las tasas de Odoo
+  (VEF/VES) en la cabecera del documento.
+* El cálculo es por línea de producto, no general para el documento. Cada
+  línea tiene campos editables en este orden: Costo unitario (USD), % de
+  ganancia, Precio de venta, IVA (porcentaje y monto) y Precio final.
+* Fórmulas por línea::
 
-      Costo ajustado = Costo USD * Tasa Binance / Tasa BCV
-      Precio final   = Costo ajustado / (1 - Ganancia / 100)
+      Costo ajustado = Costo unitario USD * Tasa Binance / Tasa BCV
+      Precio venta   = Costo ajustado / (1 - % de ganancia / 100)
+      IVA (USD)      = Precio venta * IVA % / 100
+      Precio final   = Precio venta + IVA
 
-  Ejemplo: costo 5 USD, Binance = BCV, ganancia 30 % -> 5 / 0,70 = 7,1428
-  -> precio final 7,14 USD (el cliente paga 7,14 USD con IVA incluido).
-* Para que el POS cobre ese precio final, el impuesto de venta porcentual del
-  producto para la compañía se reemplaza por uno equivalente configurado con
-  IVA incluido (price_include_override = tax_included). Los impuestos de otras
-  compañías no se modifican.
-* En la factura de proveedor permite editar el costo unitario neto en USD.
-  Al validarla (o con el botón Aplicar costo y precio) actualiza el costo del
-  producto en Inventario y su precio final en Producto para el POS.
-* En la orden de compra muestra la vista previa por línea, permite aplicar el
-  cálculo con un botón y lo aplica automáticamente al confirmar la orden si
-  las tasas están completas.
-
-La ganancia es un margen financiero sobre el precio final (no un recargo
-lineal sobre el costo). El costo se toma neto de IVA; el precio calculado es
-el precio final que paga el cliente, con el IVA de venta incluido.
+  Ejemplo: costo 5 USD, Binance = BCV, ganancia 30 %, IVA 16 % ->
+  Precio de venta 7,14 USD; IVA 1,14 USD; Precio final 8,28 USD.
+* Si modifica el Precio final, se recalcula el Precio de venta (manteniendo
+  el IVA %) y se ajusta automáticamente el % de ganancia. Si modifica el
+  Precio de venta, se ajusta el % de ganancia. Si modifica costo, ganancia o
+  IVA, se recalculan los importes dependientes.
+* El precio unitario de Odoo (price_unit) y el Importe (price_subtotal) quedan
+  como columnas opcionales ocultas por defecto; se pueden mostrar u ocultar
+  desde el filtro de campos de la lista.
+* Al aplicar (botón o automáticamente al confirmar la orden / validar la
+  factura) se actualizan el costo del producto, su precio de venta sin IVA y
+  su impuesto de venta con IVA excluido a la tasa indicada. El POS suma el IVA
+  y cobra el Precio final. Al pasar una factura a borrador o cancelarla se
+  revierte de forma controlada si el producto no cambió después.
 
 No depende de point_of_sale, currency_rate_bcv ni pos_ve_fiscal. Lee la tasa
-BCV guardada en res.currency.rate (VEF o VES) y escribe el precio final en
+BCV guardada en res.currency.rate (VEF o VES) y escribe el precio de venta en
 USD que el POS venezolano convierte a bolívares.
     """,
     "author": "Odoo Atlas",

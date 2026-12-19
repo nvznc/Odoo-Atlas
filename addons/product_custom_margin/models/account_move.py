@@ -1,5 +1,7 @@
-from odoo import Command, _, fields, models
+from odoo import Command, _, api, fields, models
 from odoo.exceptions import UserError
+
+from .account_move_line import CTX_LINE_SYNC
 
 
 class AccountMove(models.Model):
@@ -13,19 +15,43 @@ class AccountMove(models.Model):
         self.ensure_one()
         return self.invoice_date or self.date or fields.Date.context_today(self)
 
+    @api.onchange("margin_binance_rate", "margin_bcv_rate")
+    def _onchange_margin_rates(self):
+        """Al cambiar las tasas recalcula el precio de cada línea con su ganancia."""
+        for move in self:
+            for line in move.invoice_line_ids:
+                if line.display_type == "product" and line.product_id:
+                    line._margin_recalc_from_gain()
+
+    def write(self, vals):
+        """Al cambiar las tasas por ORM recalcula las líneas de la factura."""
+        res = super().write(vals)
+        if not self.env.context.get("product_custom_margin_header_sync") and {
+            "margin_binance_rate",
+            "margin_bcv_rate",
+        } & set(vals):
+            moves = self.with_context(product_custom_margin_header_sync=True)
+            for move in moves:
+                for line in move.invoice_line_ids:
+                    if line.display_type == "product" and line.product_id:
+                        line.with_context(**{CTX_LINE_SYNC: True})._margin_recalc_from_gain()
+        return res
+
     def _margin_get_cost_entries(self):
-        """Devuelve ``(producto, cantidad, costo_usd)`` por línea de producto."""
+        """Devuelve los valores de margen de cada línea de producto."""
         self.ensure_one()
         entries = []
         for line in self.invoice_line_ids:
             if line.display_type != "product" or not line.product_id:
                 continue
             entries.append(
-                (
-                    line.product_id,
-                    line._get_margin_quantity_in_product_uom(),
-                    line.margin_unit_cost_usd,
-                )
+                {
+                    "product": line.product_id,
+                    "quantity": line._get_margin_quantity_in_product_uom(),
+                    "cost": line.margin_unit_cost_usd,
+                    "sale_price": line.margin_sale_price_usd,
+                    "tax_percent": line.margin_tax_percent,
+                }
             )
         return entries
 
@@ -46,7 +72,8 @@ class AccountMove(models.Model):
     def _set_margin_logs(self, grouped, old_states):
         """Registra o actualiza el estado anterior y aplicado por producto."""
         Log = self.env["product.custom.margin.log"].sudo()
-        for product, _cost in grouped:
+        for group in grouped:
+            product = group["product"]
             new_state = self._get_margin_product_state(product)
             old_state = old_states[product.id]
             log = Log.search(
@@ -110,14 +137,18 @@ class AccountMove(models.Model):
         entries = self._margin_get_cost_entries()
         grouped = self._margin_group_product_costs(entries)
         old_states = {
-            product.id: self._get_margin_product_state(product) for product, _cost in grouped
+            group["product"].id: self._get_margin_product_state(group["product"])
+            for group in grouped
         }
         updated = self._margin_apply_product_costs(entries, grouped=grouped)
         if grouped:
             self._set_margin_logs(grouped, old_states)
         if raise_on_missing and not updated:
             raise UserError(
-                _("No hay líneas de producto con cantidad y costo mayores a cero para actualizar.")
+                _(
+                    "No hay líneas de producto con cantidad, costo y precio de venta "
+                    "mayores a cero para actualizar."
+                )
             )
         return updated
 

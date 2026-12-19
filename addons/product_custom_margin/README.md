@@ -1,48 +1,55 @@
 # Custom Margin — Compras, Inventario y POS (Venezuela)
 
 Módulo para **Odoo CE 19** que lleva el margen financiero del producto al flujo de
-compras. Permite capturar la tasa Binance USDT manual, tomar la tasa BCV desde
-Odoo y calcular el **precio final de venta con IVA incluido** en USD para el POS
-venezolano, actualizando el costo en Inventario y el precio final en Producto.
+compras. La tasa Binance manual y la tasa BCV se capturan en la cabecera del
+documento; el cálculo es **por línea de producto**: costo unitario, % de
+ganancia, precio de venta, IVA (porcentaje y monto) y precio final, todos
+editables y con recálculo automático.
 
 | Elemento | Valor |
 |---|---|
 | Nombre técnico | `product_custom_margin` |
-| Versión | `19.0.3.0.0` |
+| Versión | `19.0.4.0.0` |
 | Licencia | LGPL-3 |
 | Dependencias | `product`, `purchase`, `purchase_stock` |
 | Dependencias opcionales | `currency_rate_bcv`, `pos_bcv_multi_currency`, `pos_ve_fiscal` (no son necesarias para instalar) |
 | Repositorio | <https://github.com/nvznc/Odoo-Atlas> |
 
-## 1. Fórmula
+## 1. Fórmula por línea
 
 ```text
 Costo ajustado = Costo unitario USD × Tasa Binance USDT (Bs/USDT) / Tasa BCV (Bs/USD)
-Precio final   = Costo ajustado / (1 − Ganancia financiera / 100)
+Precio de venta = Costo ajustado / (1 − % de ganancia / 100)      (sin IVA)
+IVA (USD)       = Precio de venta × IVA % / 100
+Precio final    = Precio de venta + IVA
 ```
 
-La ganancia es un **margen financiero sobre el precio final**, no un recargo
-lineal sobre el costo. Es la misma convención del campo **Ganancia (%)** del
-producto:
+* La ganancia es un **margen financiero sobre el precio de venta sin IVA**, no un
+  recargo lineal sobre el costo.
+* El **Precio de venta** se redondea a la precisión de la moneda (USD, 2
+  decimales). El monto de IVA y el **Precio final** también se redondean a la
+  moneda.
+* El **Precio final** es el precio que paga el cliente: precio de venta más IVA.
+  El POS suma el IVA del producto sobre el precio de lista y cobra el precio
+  final.
+* El **% de ganancia** de la línea es independiente para cada producto; no hay
+  una ganancia general para toda la orden o factura.
 
-```text
-Ganancia (%) = (Precio final − Costo) / Precio final × 100
-```
+### Ejemplo: costo 5 USD, ganancia 30 %, IVA 16 %
 
-El precio calculado es el **precio final que paga el cliente, con el IVA de venta
-incluido**. El costo se toma neto de IVA.
+| Campo | Valor |
+|---|---:|
+| Costo unitario | 5,00 USD |
+| Binance = BCV (factor 1) | 100 / 100 |
+| % de ganancia | 30,00 % |
+| Precio de venta | 5,00 / 0,70 = **7,14 USD** |
+| IVA (%) | 16,00 % |
+| IVA (USD) | 7,14 × 16 % = **1,14 USD** |
+| Precio final | 7,14 + 1,14 = **8,28 USD** |
 
-### Ejemplo solicitado: costo 5 USD, ganancia 30 %
-
-```text
-Costo ajustado = 5,00 USD (Binance = BCV)
-Precio final   = 5,00 / (1 − 0,30) = 5,00 / 0,70 = 7,142857...
-Precio de lista guardado = 7,14 USD (redondeado a 2 decimales)
-```
-
-El POS cobra **7,14 USD finales** por unidad; no suma otro 16 % encima. Con IVA
-16 % incluido, la base neta es 7,14 / 1,16 ≈ 6,16 USD y el IVA incluido es
-≈ 0,98 USD. En bolívares se cobra 7,14 × tasa BCV.
+En el producto se guarda costo 5,00 USD, precio de lista 7,14 USD (sin IVA) y el
+impuesto de venta 16 % excluido. El POS cobra 8,28 USD (7,14 + 1,14 de IVA) y en
+bolívares 8,28 × tasa BCV.
 
 ### Ejemplo con la línea de la orden de compra de referencia
 
@@ -55,112 +62,153 @@ El POS cobra **7,14 USD finales** por unidad; no suma otro 16 % encima. Con IVA
 | Tasa BCV | 200 Bs/USD |
 | Ganancia financiera | 30 % |
 | Costo ajustado | 1,849402 × 300 / 200 = 2,774103 USD |
-| Precio final (con IVA incluido) | 2,774103 / 0,70 = **3,963004 USD** |
-| Precio de lista guardado | **3,96 USD** (redondeado a la moneda) |
-| Equivalente en Bs a tasa BCV | 3,963004 × 200 = **792,60 Bs** |
+| Precio de venta | 2,774103 / 0,70 = **3,96 USD** |
+| IVA 16 % | 0,63 USD |
+| Precio final | **4,59 USD** |
+| Equivalente en Bs a tasa BCV | 4,59 × 200 = **918,00 Bs** |
 
-### Ganancia del producto vs. ganancia de la compra
+## 2. Campos por línea (orden en la lista)
 
-En la compra se conserva la ganancia financiera escrita por el usuario (30 % en
-el ejemplo). En el producto, **Ganancia (%)** queda en el margen efectivo
-resultante entre el costo real y el precio final de lista:
+Cada línea de la orden de compra y de la factura de proveedor tiene estos campos
+editables, en este orden:
 
-```text
-(3,96 − 1,849402) / 3,96 × 100 = 53,30 %
-```
+1. **Costo unitario (USD)**
+2. **% de ganancia**
+3. **Precio de venta**
+4. **IVA (%)**
+5. **IVA (USD)** (monto del IVA)
+6. **Precio final**
+7. **Precio final (Bs)** (opcional, oculto por defecto)
 
-Ese 53,30 % incluye el efecto cambiario (Binance/BCV) y el margen financiero del
-30 %. Si luego se edita manualmente el costo o la ganancia en la ficha del
-producto, el addon recalcula el precio con costo / (1 − ganancia), manteniendo la
-convención de margen financiero.
+### Comportamiento al editar
 
-## 2. Qué agrega
+| El usuario edita | Resultado automático |
+|---|---|
+| **Costo unitario** | Mantiene el % de ganancia; recalcula precio de venta, IVA y precio final |
+| **% de ganancia** | Recalcula precio de venta, IVA y precio final |
+| **Precio de venta** | Recalcula % de ganancia, IVA y precio final |
+| **IVA (%)** | Mantiene precio de venta y ganancia; recalcula monto de IVA y precio final |
+| **IVA (USD)** | Mantiene precio de venta y ganancia; recalcula % de IVA y precio final |
+| **Precio final** | Mantiene el % de IVA; recalcula precio de venta = Precio final / (1 + IVA % / 100), monto de IVA y **% de ganancia** |
+
+* Al agregar un producto, el **Costo unitario** se propone desde el precio de
+  compra con descuento, sin impuestos y en USD; el **% de ganancia** se propone
+  desde la Ganancia (%) actual del producto; el **IVA (%)** se propone desde el
+  impuesto de venta porcentual del producto para la compañía.
+* El costo, la ganancia, el precio de venta, el IVA y el precio final quedan
+  guardados en la línea; al aplicar se usan exactamente esos valores.
+* Si se muestra y edita el **Precio unitario** de Odoo (`price_unit`), el Costo
+  unitario se recalcula desde ese precio y se mantiene la ganancia de la línea.
+* Si se cambia una tasa Binance o BCV en la cabecera, cada línea recalcula su
+  precio de venta con su propio % de ganancia y luego su IVA y precio final.
+* Validaciones: % de ganancia menor a 100 %, tasas no negativas, IVA no negativo
+  y costo/precios/IVA no negativos.
+
+## 3. Ocultar o mostrar columnas (filtrado de campos)
+
+En la lista de productos de la orden de compra y de la factura de proveedor:
+
+* **Precio unitario** (el campo original de Odoo, `price_unit`), **Impuestos**,
+  **Descuento** e **Importe** (`price_subtotal`) quedan como columnas
+  **opcionales ocultas por defecto**.
+* Se pueden **mostrar u ocultar** desde el icono de filtrado/columnas opcionales
+  del encabezado de la tabla (el mismo que usa Odoo para las columnas
+  opcionales). La selección se recuerda por usuario.
+* Por defecto se ven, después de Producto y Cantidad: **Costo unitario**,
+  **% de ganancia**, **Precio de venta**, **IVA (%)**, **IVA (USD)** y
+  **Precio final**. **Precio final (Bs)** está oculto y también se puede activar.
+* En la factura de proveedor se mantiene el mismo orden y filtrado. Las columnas
+  de margen solo aparecen en facturas de proveedor (`in_invoice`).
+
+## 4. Cabecera del documento
+
+Solo quedan en la cabecera las tasas generales del documento:
+
+* **Tasa Binance USDT (Bs)** — manual, por documento; escribir el promedio P2P
+  de compra de USDT de Binance.
+* **Tasa BCV (Bs/USD)** — se completa con la última tasa VEF/VES guardada en
+  `res.currency.rate`; editable y con botón **Recargar BCV**.
+* Fecha y origen de la tasa BCV (`BCV` o `Manual`).
+
+El campo general de ganancia (%) de la cabecera fue eliminado: la ganancia vive
+en cada línea de producto.
+
+## 5. Aplicar los valores a Inventario y Producto
 
 ### Orden de compra
 
-* Grupo **Cálculo de venta en Bs (Venezuela)**:
-  * **Tasa Binance USDT (Bs)** — manual, por documento; escribir el promedio P2P
-    de compra de USDT de Binance.
-  * **Ganancia financiera (%)** — margen sobre el precio final.
-  * **Tasa BCV (Bs/USD)** — se completa con la última tasa VEF/VES guardada en
-    `res.currency.rate`; es editable y tiene el botón **Recargar BCV**.
-  * Fecha y origen de la tasa BCV (`BCV` o `Manual`).
-* Columnas por línea: **Costo unitario (USD)**, **Precio final (USD)** y
-  **Precio final (Bs)** (opcional).
-* Botón **Aplicar costo y precio** en la cabecera: actualiza Inventario y
-  Producto con los datos actuales de la orden.
-* Al confirmar/aprobar la orden se aplica automáticamente si la tasa Binance y
-  la tasa BCV son mayores a cero. Si faltan, la compra se confirma normalmente
-  sin tocar el producto.
+* Botón **Aplicar costo y precio** en la cabecera: aplica a los productos los
+  valores actuales de cada línea (costo, precio de venta, % de ganancia, IVA %).
+* Al confirmar/aprobar la orden se aplica automáticamente si Binance y BCV son
+  mayores a cero. Si faltan, la compra se confirma normalmente sin tocar el
+  producto.
+* **¿Hace falta mantener el botón?** Sí, se mantiene porque permite aplicar y
+  revisar el producto desde una cotización u orden en borrador antes de
+  confirmarla, o reaplicar tras cambiar tasas. Al confirmar la orden el botón no
+  es obligatorio porque la aplicación es automática.
 
 ### Factura de proveedor
 
-* Los mismos campos de tasas y ganancia en la cabecera. Si la factura se crea
-  desde una orden de compra, se heredan las tasas y la ganancia de esa orden.
-* Columna editable **Costo unitario (USD)** por línea: se calcula desde el
-  precio de la factura con descuento, sin impuestos, convertido a USD y a la
-  unidad del producto. Se puede sobrescribir antes de validar (también en una
-  factura nueva); si después se cambia el precio, el descuento o el producto, el
-  costo se recalcula y se puede volver a sobrescribir.
-* Columnas **Precio final (USD)** y **Precio final (Bs)** como vista previa.
-* Botón **Aplicar costo y precio** en facturas en borrador (aplica sin validar).
-* Al validar la factura (`Confirm` / `action_post`) se actualizan el costo en
-  Inventario y el precio final en Producto.
-* **Reversión controlada:** al pasar una factura validada a borrador,
-  cancelarla, cancelar un borrador al que se aplicó el botón o eliminar un
-  borrador aplicado, se restauran el costo, el precio final, la ganancia y el
-  impuesto de venta anteriores del producto. La reversión solo se permite si el
-  producto conserva exactamente los valores aplicados por esa factura; si otro
-  proceso lo modificó después, Odoo bloquea la operación con un mensaje
-  explicativo para evitar perder cambios recientes.
+* La factura creada desde una orden de compra hereda las tasas de la cabecera y
+  el costo, % de ganancia e IVA % de cada línea de compra.
+* Botón **Aplicar costo y precio** en facturas en borrador: aplica sin validar.
+* Al validar la factura (`Confirm` / `action_post`) se aplica automáticamente.
+* **Reversión controlada:** al pasar una factura validada a borrador, cancelarla,
+  cancelar un borrador aplicado o eliminar un borrador aplicado, se restauran el
+  costo, precio de venta, ganancia e impuesto de venta anteriores del producto.
+  Solo se revierte si el producto conserva exactamente los valores aplicados por
+  esa factura; si otro proceso lo modificó después, Odoo bloquea la operación con
+  un mensaje explicativo.
 * Las notas de crédito de proveedor (`in_refund`) no modifican costo ni precio.
 
 Las facturas de cliente y otros asientos no muestran estos campos ni se ven
 afectados.
 
-## 3. Qué se actualiza en el producto
+## 6. Qué se actualiza en el producto
 
-* **Inventario → Costo (`product.product.standard_price`)**: costo neto unitario
-  en USD, en la compañía del documento. Se escribe sin el contexto
+* **Inventario → Costo (`product.product.standard_price`)**: costo unitario
+  neto en USD, en la compañía del documento. Se escribe sin el contexto
   `disable_auto_revaluation`, por lo que Odoo registra el historial de valoración
   (`product.value`) cuando corresponde.
-* **Producto → Precio de venta (`product.template.list_price`)**: precio final
-  calculado (con IVA incluido), redondeado a la precisión de la moneda.
+* **Producto → Precio de venta (`product.template.list_price`)**: **Precio de
+  venta sin IVA** de la línea, redondeado a la precisión de la moneda.
 * **Producto → Ganancia (%) (`product.template.margin_percent`)**: margen
-  efectivo resultante.
+  efectivo resultante entre el costo aplicado y el precio de venta redondeado.
 * **Impuesto de venta del producto para la compañía del documento**:
-  * Si el producto ya usa un impuesto de venta con IVA incluido, se mantiene.
-  * Si usa un único impuesto porcentual excluido (por ejemplo, IVA 16 %), el
-    addon reutiliza o crea un impuesto equivalente **con IVA incluido**
-    (`price_include_override = tax_included`) y lo asigna al producto en lugar
-    del excluido para esa compañía. El impuesto excluido original no se borra:
-    deja de estar asignado a ese producto.
+  * Se reemplazan los impuestos de venta de esa compañía por **un único
+    impuesto porcentual con IVA excluido** a la tasa **IVA (%)** de la línea.
+  * Se reutiliza el impuesto existente de la compañía con la misma tasa y
+    `price_include` falso (por ejemplo, el IVA 16 % excluido actual).
+  * Si no existe, se crea copiando el impuesto actual del producto o el impuesto
+    de venta por defecto de la compañía, con `price_include_override =
+    tax_excluded` y el nombre `IVA X%`.
+  * Si un producto venía con un impuesto con IVA incluido, se le asigna el
+    impuesto excluido equivalente. El POS vuelve a sumar el IVA sobre el precio
+    de venta.
   * Los impuestos de venta de otras compañías del mismo producto no se tocan.
-  * Si el producto no tiene impuesto de venta en la compañía, no se agrega
-    ninguno y el precio final no incluye IVA.
-  * Si el producto tiene varios impuestos de venta en la compañía o uno no
-    porcentual, se lanza un error explicativo y no se aplica el cálculo.
-* Si un mismo producto aparece en varias líneas del documento, se usa su costo
-  promedio ponderado por cantidad.
-* **Historial de aplicación (`product.custom.margin.log`):** guarda por factura
-  y producto el costo, precio final, ganancia e impuestos de venta de la
-  compañía anteriores y aplicados. Solo lo usa internamente el flujo de
-  reversión controlada; los usuarios contables pueden consultarlo y los
-  administradores contables tienen CRUD, con regla por compañía.
+  * Si el producto no tiene impuesto de venta en la compañía y la línea tiene
+    IVA 0 %, no se agrega impuesto.
+* Si un mismo producto aparece en varias líneas del documento, se usan costo,
+  precio de venta y % de IVA promedio ponderados por cantidad.
 * Productos con impuesto de compra incluido en el precio: el costo se toma del
   subtotal neto de la línea (sin el impuesto incluido).
 * Cantidades en otra unidad de medida (empaque, docena, etc.): el costo se
   convierte a la unidad base del producto.
+* **Historial de aplicación (`product.custom.margin.log`)**: guarda por factura
+  y producto el estado anterior y aplicado (costo, precio de venta, ganancia e
+  impuestos de la compañía). Lo usa la reversión controlada; los usuarios
+  contables pueden consultarlo y los administradores contables tienen CRUD, con
+  regla por compañía.
 
-## 4. Configuración recomendada (Venezuela)
+## 7. Configuración recomendada (Venezuela)
 
-### 4.1 Compañía y monedas
+### 7.1 Compañía y monedas
 
 | Ajuste | Valor recomendado |
 |---|---|
 | Moneda de la compañía | **USD** |
 | Moneda BCV | **VEF** activa |
-| `account_price_include` de la compañía | Puede seguir **`tax_excluded`**; el addon usa el override `tax_included` en el impuesto del producto |
+| `account_price_include` de la compañía | **`tax_excluded`** (precio de venta sin IVA) |
 | Tasa BCV | Última tasa VEF en `res.currency.rate`, actualizada con `currency_rate_bcv` o manual |
 
 Notas:
@@ -177,7 +225,7 @@ Notas:
 * La tasa Binance es manual y no se consulta por internet: se escribe en cada
   documento el promedio P2P de compra de USDT.
 
-### 4.2 Punto de venta
+### 7.2 Punto de venta
 
 | Ajuste | Valor recomendado |
 |---|---|
@@ -186,60 +234,54 @@ Notas:
 | Pestaña BCV del POS | `bcv_enabled` activo, `bcv_currency_id = VEF` |
 | Métodos de pago | Asignar moneda; los métodos VEF con diario VEF y los USD con diario USD |
 | Control de caja Bs | Método de efectivo Bs con diario `cash` en VEF y cuentas de pérdida/ganancia |
-| `pos_ve_fiscal` | Dispositivo fiscal asignado al POS; mapear el impuesto **IVA 16 % incluido** como Tasa 1 con modo **incluido** y configurar la Tasa 1 de la impresora como incluida |
+| `pos_ve_fiscal` | Dispositivo fiscal asignado al POS; impuesto **IVA 16 % excluido** mapeado como Tasa 1 **excluded** y Tasa 1 física de la impresora configurada como **excluida** |
 
-El addon **no escribe precios en bolívares en el producto**: actualiza
-`list_price` en USD (precio final con IVA incluido) y `pos_bcv_multi_currency`
-convierte el total a Bs con la tasa BCV congelada de la sesión/pedido al cobrar.
-Si el POS ya está abierto, recargue los datos del POS o abra una sesión nueva
-para ver los precios nuevos; las líneas ya agregadas a un pedido conservan su
-precio.
+El addon **no escribe precios en bolívares en el producto**: actualiza el precio
+de venta en USD sin IVA y `pos_bcv_multi_currency` convierte el total (con IVA)
+a Bs con la tasa BCV congelada de la sesión/pedido al cobrar. Si el POS ya está
+abierto, recargue los datos del POS o abra una sesión nueva para ver los precios
+nuevos; las líneas ya agregadas a un pedido conservan su precio.
 
-### 4.3 Producto
+### 7.3 Producto
 
 * Tipo **Bienes**, **Rastrear inventario** activo, casillas **Ventas**,
   **Punto de venta** y **Compras** marcadas (como en la ficha de referencia).
-* Impuesto de venta inicial: **16 % excluido**, un solo impuesto por producto
-  para la compañía. Al aplicar una compra o factura, el addon lo convierte en
-  **16 % incluido** en ese producto. La ficha muestra el precio final y el
-  desglose como impuestos excluidos (base neta + IVA incluido).
-* Para que la emisión fiscal siga cuadrando, mantenga un solo impuesto de venta
-  por producto y cree/actualice el mapeo fiscal del nuevo impuesto incluido.
+* Impuesto de venta inicial: **16 % excluido**. El addon reutiliza o crea el
+  impuesto excluido equivalente a la tasa IVA (%) de la línea y deja un solo
+  impuesto de venta para la compañía en el producto.
 * **Precio de venta** y **Costo** son los campos estándar de Odoo; no se crean
   campos paralelos.
-* Método de costeo recomendado: **Precio estándar** (`standard`), que es el que
-  usan las compañías de las bases revisadas. Con **AVCO** o **FIFO** Odoo
-  recalcula `standard_price` desde la valoración de inventario y puede
-  sobrescribir el costo capturado; el precio final calculado sí se mantiene,
-  pero revise la política de costeo antes de usar el addon con esos métodos.
+* Método de costeo recomendado: **Precio estándar** (`standard`). Con **AVCO** o
+  **FIFO** Odoo recalcula `standard_price` desde la valoración de inventario y
+  puede sobrescribir el costo capturado; el precio de venta calculado sí se
+  mantiene, pero revise la política de costeo antes de usar el addon con esos
+  métodos.
 
-### 4.4 Orden de compra de referencia
+### 7.4 Orden de compra de referencia
 
 Con los datos de la captura (6 líneas, moneda USD, impuesto de compra 16 %,
 descuento 3 %), el costo neto de la línea de ejemplo es 1,849402 USD; al
-escribir la tasa Binance y la ganancia, la tasa BCV se completa sola y las
-columnas de precio final muestran el resultado antes de aplicar.
+escribir la tasa Binance y el % de ganancia en la línea, la tasa BCV se completa
+sola y las columnas muestran precio de venta, IVA y precio final antes de
+aplicar.
 
-## 5. Compatibilidad con los addons venezolanos
+## 8. Compatibilidad con los addons venezolanos
 
 * **`currency_rate_bcv`**: el addon lee `res.currency.rate.company_rate` de la
   última tasa VEF/VES con fecha menor o igual a la fecha del documento y
   compañía raíz, igual que `pos_bcv_multi_currency`. No modifica tasas.
-* **`pos_bcv_multi_currency`**: no se modifica. El precio final actualizado en
-  `product.template.list_price` es el que carga el POS en USD (con IVA incluido
-  en el impuesto del producto) y convierte a Bs.
+* **`pos_bcv_multi_currency`**: no se modifica. El precio de venta actualizado
+  en `product.template.list_price` es el que carga el POS en USD y convierte a
+  Bs; el POS suma el IVA del impuesto excluido del producto.
 * **`pos_ve_fiscal`**: no se modifica ni se declara dependencia. El addon no
-  toca métodos de pago, sesiones ni el puente fiscal. **Sí cambia el impuesto de
-  venta del producto** a su equivalente incluido; después debe revisar el mapeo
-  fiscal: el impuesto incluido debe estar mapeado con `tax_mode = included` y la
-  impresora debe tener la Tasa 1 programada como incluida. Si aún vende productos
-  con el impuesto excluido anterior, unifique el criterio fiscal antes de emitir
-  facturas fiscales.
+  toca métodos de pago, sesiones ni el puente fiscal. Como asigna al producto un
+  impuesto de venta excluido a la tasa indicada, mantenga el mapeo fiscal de ese
+  impuesto como `tax_mode = excluded` y la Tasa 1 de la impresora como excluida.
 * **`product_custom_margin`**: este addon **es** la evolución de
   `product_custom_margin`; conserva el campo **Ganancia (%)** y su
   comportamiento en la ficha del producto.
 
-## 6. Instalación y actualización
+## 9. Instalación y actualización
 
 ### Instancia 8070 (`odoo_atlas`)
 
@@ -283,13 +325,12 @@ cuando exista una tasa VEF/VES cargada.
 
 3. Reiniciar el servicio de Odoo (`Restart-Service odoo-server-19.0` como
    administrador) y recargar el navegador.
-4. Verificar la configuración de la sección 4 (compañía USD, VEF activa,
-   impuesto de venta único por producto, producto de bienes con inventario y POS)
-   y el mapeo fiscal del impuesto incluido.
+4. Verificar la configuración de la sección 7 (compañía USD, VEF activa,
+   impuesto 16 % excluido, producto de bienes con inventario y POS).
 
-## 7. Pruebas
+## 10. Pruebas
 
-Suite del addon: **50 pruebas** (`24` de margen de producto + `26` de compras y
+Suite del addon: **60 pruebas** (`24` de margen de producto + `36` de compras y
 facturas). Se ejecutan sobre una base temporal, nunca sobre `odoo_atlas` en uso:
 
 ```powershell
@@ -302,39 +343,32 @@ facturas). Se ejecutan sobre una base temporal, nunca sobre `odoo_atlas` en uso:
   --no-http --stop-after-init --log-level=test
 ```
 
-Resultado esperado: `0 failed, 0 error(s) of 50 tests`.
+Resultado esperado: `0 failed, 0 error(s) of 60 tests`.
 
-Cobertura: fórmula y redondeo, descuento, conversión de UdM, promedio ponderado
-de líneas duplicadas, aplicación manual y automática en orden de compra, factura
-directa y desde orden, costo editable en borrador, IVA de compra incluido, tasa
-BCV por defecto desde `res.currency.rate`, costo 5 USD con 30 % que produce un
-precio final de 7,14 USD con IVA incluido, reemplazo de impuesto excluido por
-incluido sin duplicar impuestos, validaciones de margen, tasas y múltiples
-impuestos, nota de crédito sin efecto, regresión del margen de producto,
-conservación de la ganancia con precios bajos, productos con variantes y
-reversión controlada al pasar a borrador, cancelar, eliminar borradores y
-bloqueo cuando el producto cambió después de la factura.
+Cobertura: fórmula y redondeo por línea, desglose IVA/precio final, ganancia
+independiente por producto, edición de costo/ganancia/precio de venta/IVA %/
+monto IVA/precio final con recálculo automático, edición vía formulario,
+columnas opcionales y orden en compras y facturas, cambio de tasas en cabecera,
+conversión de UdM, promedio ponderado de líneas duplicadas, aplicación manual y
+automática en orden y factura, herencia orden → factura, IVA de compra incluido,
+impuesto de venta incluido previo convertido a excluido, tasa BCV por defecto,
+validaciones, reversión controlada y regresión del margen de producto.
 
-## 8. Limitaciones y decisiones confirmadas
+## 11. Limitaciones y decisiones
 
-* La fórmula implementada usa `/(1 − Ganancia/100)` (margen financiero sobre el
-  precio final) y el resultado es el precio final con IVA incluido, según lo
-  solicitado: costo 5 USD y ganancia 30 % → **7,14 USD finales**.
-* Nota contable: al incluir el IVA dentro del precio final, el IVA recaudado no
-  es ingreso de la empresa. El margen comercial sobre la base neta es menor que
-  el porcentaje escrito sobre el precio final; el addon respeta la convención
-  pedida (precio final = costo ajustado / (1 − ganancia)).
+* La ganancia se calcula como margen financiero sobre el **precio de venta sin
+  IVA**: costo 5 USD y 30 % → precio de venta 7,14 USD; con IVA 16 % el precio
+  final es 8,28 USD. El IVA recaudado no es ingreso de la empresa.
 * La tasa Binance es manual (promedio P2P de compra) y no se consulta a
   Binance; la tasa BCV se lee de las tasas guardadas en Odoo.
 * El costo capturado es la mercadería neta de IVA de la línea. Si el IVA de
   compra no fuera recuperable, debe incluirse manualmente en el costo.
-* Reversión: pasar a borrador, cancelar o eliminar un borrador aplicado restaura
-  costo, precio final, ganancia e impuesto anteriores del producto. Si el
-  producto fue modificado después por otro proceso, la operación se bloquea con
-  un error para no sobrescribir cambios recientes; en ese caso ajuste el
-  producto manualmente o use una nota de crédito. La reversión restaura el
-  maestro de producto; no deshace asientos contables ni regularizaciones de
-  valoración históricas.
+* Al validar la factura se aplica el costo; al pasarla a borrador, cancelarla o
+  eliminar un borrador aplicado se revierte de forma controlada. Si el producto
+  fue modificado después por otro proceso, la operación se bloquea con un error;
+  ajuste el producto manualmente o use una nota de crédito. La reversión restaura
+  el maestro de producto; no deshace asientos contables ni regularizaciones
+  históricas de valoración.
 * Si una factura agrupa varias órdenes de compra, la cabecera de la factura
   conserva las tasas de la primera orden agrupada; revise las tasas antes de
   validar o genere una factura por orden.
@@ -342,13 +376,11 @@ bloqueo cuando el producto cambió después de la factura.
   plantilla del producto y puede ser compartido entre compañías si el producto
   tiene `company_id = False`.
 * En productos con **varias variantes**, la aplicación desde una compra actualiza
-  el costo de la variante comprada y calcula el precio final y la ganancia de la
-  plantilla con ese costo; la edición manual de **Ganancia (%)** en la plantilla
-  multi-variante no recalcula el precio automáticamente. Para esos productos se
-  recomienda fijar el precio desde compras o administrar el margen por variante.
-* El addon no define automáticamente el mapeo de impuestos de `pos_ve_fiscal`
-  ni programa la impresora fiscal; debe configurarse el impuesto incluido como
-  Tasa 1 incluida.
+  el costo de la variante comprada y calcula el precio de venta y la ganancia de
+  la plantilla con ese costo; la edición manual de **Ganancia (%)** en la
+  plantilla multi-variante no recalcula el precio automáticamente. Para esos
+  productos se recomienda fijar el precio desde compras o administrar el margen
+  por variante.
 * No incluye flete, aranceles ni costos de aterrizaje (landed costs). El costo
   capturado corresponde a la mercadería neta de la línea.
 * El precio actualizado se refleja en el POS al recargar datos o abrir una
@@ -357,7 +389,7 @@ bloqueo cuando el producto cambió después de la factura.
   recalcula el precio con las tasas actuales de esa orden; no modifica pedidos
   POS históricos.
 
-## 9. Estructura
+## 12. Estructura
 
 ```text
 product_custom_margin/
@@ -367,13 +399,13 @@ product_custom_margin/
 |-- README.md
 |-- models/
 |   |-- __init__.py
-|   |-- margin_mixin.py          # tasas, margen, validaciones y aplicación
+|   |-- margin_mixin.py          # tasas, campos y cálculo bidireccional por línea
 |   |-- product_template.py      # margen del producto (base existente)
-|   |-- product_product.py       # costo, precio final, impuesto incluido y sincronización
-|   |-- purchase_order.py        # cabecera, botón, confirmación y herencia a factura
-|   |-- purchase_order_line.py   # costo neto y previsualización por línea
+|   |-- product_product.py       # costo, precio de venta, impuesto excluido y sincronización
+|   |-- purchase_order.py        # cabecera, botón, confirmación, tasas y herencia a factura
+|   |-- purchase_order_line.py   # cálculo por línea y herencia a factura
 |   |-- account_move.py          # botón, aplicación al validar y reversión
-|   |-- account_move_line.py     # costo editable y previsualización
+|   |-- account_move_line.py     # cálculo por línea de factura
 |   `-- product_custom_margin_log.py  # estado anterior/aplicado para reversión
 |-- views/
 |   |-- product_views.xml

@@ -6,86 +6,89 @@ from .product_template import CTX_NO_PRICE_SYNC, CTX_SYNC
 
 
 class ProductProduct(models.Model):
-    """Aplica costo y precio de venta desde compras y sincroniza variantes."""
+    """Aplica costo, precio de venta e IVA desde compras y sincroniza variantes."""
 
     _inherit = "product.product"
 
-    def _get_included_sale_tax(self, company):
-        """Devuelve el impuesto de venta con IVA incluido para ``company``.
+    def _get_excluded_sale_tax(self, company, tax_percent):
+        """Devuelve el impuesto de venta con IVA excluido para la tasa indicada.
 
-        Si el producto ya usa un impuesto de venta incluido en esa compañía, lo
-        reutiliza. Si usa un impuesto porcentual excluido, reutiliza (o crea) un
-        impuesto equivalente con ``price_include_override = tax_included`` para
-        que el precio de lista sea el precio final que paga el cliente.
+        Busca un impuesto de venta porcentual activo de la compañía con la misma
+        tasa y ``price_include`` falso. Si no existe, crea uno copiando el
+        impuesto actual del producto (o el impuesto de venta por defecto de la
+        compañía) con ``price_include_override = tax_excluded``.
         """
         self.ensure_one()
-        template = self.product_tmpl_id
-        company = company or self.env.company
+        template = self.product_tmpl_id.with_company(company)
+        rate = max(float(tax_percent or 0.0), 0.0)
         company_taxes = template.taxes_id.filtered(
             lambda tax: tax.type_tax_use == "sale" and tax.company_id == company
         )
-        if not company_taxes:
-            # Producto sin impuesto de venta en la compañía: no hay IVA que incluir.
-            return self.env["account.tax"]
-        if len(company_taxes) > 1:
-            raise UserError(
-                _(
-                    "El producto %(product)s tiene varios impuestos de venta para la "
-                    "compañía %(company)s. Deje un solo impuesto porcentual para poder "
-                    "aplicar el precio final con IVA incluido.",
-                    product=self.display_name,
-                    company=company.display_name,
-                )
-            )
-        current_tax = company_taxes
-        if current_tax.amount_type != "percent":
-            raise UserError(
-                _(
-                    "El impuesto de venta %(tax)s del producto %(product)s no es "
-                    "porcentual; no se puede convertir a IVA incluido.",
-                    tax=current_tax.display_name,
-                    product=self.display_name,
-                )
-            )
-        if current_tax.amount <= 0 or current_tax.price_include:
-            return current_tax
-
         Tax = self.env["account.tax"].with_company(company).sudo()
-        included_tax = Tax.search(
+        if not company_taxes and rate <= 0:
+            # Producto sin IVA de venta en la compañía y tasa 0: no se agrega impuesto.
+            return self.env["account.tax"]
+
+        candidates = Tax.search(
             [
                 ("company_id", "=", company.id),
                 ("type_tax_use", "=", "sale"),
                 ("amount_type", "=", "percent"),
-                ("amount", "=", current_tax.amount),
-                ("price_include_override", "=", "tax_included"),
+                ("amount", "=", rate),
                 ("active", "=", True),
             ],
             order="id",
-            limit=1,
         )
-        if not included_tax:
-            included_tax = (
-                current_tax.sudo()
-                .with_company(company)
-                .copy(
-                    {
-                        "name": _("IVA %(rate)s%% incluido", rate=f"{current_tax.amount:g}"),
-                        "description": _("IVA incluido generado por Custom Margin"),
-                        "price_include_override": "tax_included",
-                    }
+        for tax in candidates:
+            if not tax.price_include:
+                return tax.with_env(self.env)
+
+        base_tax = company_taxes[:1] or company.account_sale_tax_id or candidates[:1]
+        if not base_tax:
+            base_tax = Tax.search(
+                [
+                    ("company_id", "=", company.id),
+                    ("type_tax_use", "=", "sale"),
+                    ("amount_type", "=", "percent"),
+                ],
+                order="id",
+                limit=1,
+            )
+        if not base_tax:
+            if rate <= 0:
+                return self.env["account.tax"]
+            raise UserError(
+                _(
+                    "No hay un impuesto de venta base en la compañía %(company)s para "
+                    "crear el IVA del %(rate)s %%.",
+                    company=company.display_name,
+                    rate=f"{rate:g}",
                 )
             )
-        return included_tax.with_env(self.env)
+        excluded_tax = (
+            base_tax.sudo()
+            .with_company(company)
+            .copy(
+                {
+                    "name": _("IVA %(rate)s%%", rate=f"{rate:g}"),
+                    "amount": rate,
+                    "price_include_override": "tax_excluded",
+                    "description": _("IVA de venta generado por Custom Margin"),
+                    "active": True,
+                }
+            )
+        )
+        return excluded_tax.with_env(self.env)
 
-    def _apply_margin_cost_and_price(self, cost_usd, sale_price_usd):
-        """Fija costo y precio final (con IVA incluido) de forma coherente.
+    def _apply_margin_cost_and_price(self, cost_usd, sale_price_usd, tax_percent=0.0):
+        """Fija costo, precio de venta (sin IVA) e IVA de venta del producto.
 
-        Se usa desde compras y facturas de proveedor. El costo se guarda en la
-        variante (moneda de la compañía) y el precio final en la plantilla,
-        redondeado a la precisión de la moneda. Si el producto usa un impuesto de
-        venta excluido en la compañía, se le asigna un impuesto equivalente con
-        IVA incluido para que el POS cobre exactamente ese precio final. La
-        ganancia de la plantilla se actualiza al margen efectivo resultante.
+        El costo se guarda en la variante (moneda de la compañía) y el precio de
+        venta sin IVA en la plantilla, redondeado a la precisión de la moneda.
+        El impuesto de venta de la compañía se reemplaza por uno equivalente con
+        IVA excluido a la tasa ``tax_percent``; los impuestos de otras compañías
+        no se modifican. La ganancia de la plantilla se actualiza al margen
+        efectivo resultante.
         """
         self.ensure_one()
         company = self.env.company
@@ -100,10 +103,12 @@ class ProductProduct(models.Model):
         company_sale_taxes = template.taxes_id.filtered(
             lambda tax: tax.type_tax_use == "sale" and tax.company_id == company
         )
-        included_tax = self._get_included_sale_tax(company)
-        if company_sale_taxes and included_tax != company_sale_taxes:
-            other_taxes = template.taxes_id - company_sale_taxes
-            template_vals["taxes_id"] = [Command.set((other_taxes | included_tax).ids)]
+        excluded_tax = self._get_excluded_sale_tax(company, tax_percent)
+        if excluded_tax and company_sale_taxes != excluded_tax:
+            other_taxes = template.taxes_id.filtered(
+                lambda tax: not (tax.type_tax_use == "sale" and tax.company_id == company)
+            )
+            template_vals["taxes_id"] = [Command.set((other_taxes | excluded_tax).ids)]
 
         sync_context = {CTX_SYNC: True}
         self.with_context(**sync_context).sudo().write({"standard_price": cost_usd or 0.0})

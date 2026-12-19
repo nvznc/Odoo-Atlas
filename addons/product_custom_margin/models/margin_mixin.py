@@ -7,13 +7,23 @@ AMOUNT_DIGITS = (16, 6)
 # El POS venezolano exige VEF; se acepta VES como alternativa en instalaciones
 # que solo tengan activa esa moneda.
 BCV_CURRENCY_CODES = ("VEF", "VES")
+MARGIN_LINE_FIELDS = frozenset(
+    {
+        "margin_unit_cost_usd",
+        "margin_gain_percent",
+        "margin_sale_price_usd",
+        "margin_tax_percent",
+        "margin_tax_amount_usd",
+        "margin_final_price_usd",
+    }
+)
 
 
 class ProductCustomMarginMixin(models.AbstractModel):
-    """Tasas de cambio y margen financiero compartidos por compras y facturas."""
+    """Tasas de cambio compartidas por órdenes de compra y facturas de proveedor."""
 
     _name = "product.custom.margin.mixin"
-    _description = "Tasas y margen financiero para compras y facturas (Venezuela)"
+    _description = "Tasas Binance/BCV para compras y facturas (Venezuela)"
 
     margin_binance_rate = fields.Float(
         string="Tasa Binance USDT (Bs)",
@@ -47,33 +57,16 @@ class ProductCustomMarginMixin(models.AbstractModel):
         help="BCV: obtenida desde el módulo currency_rate_bcv.\n"
         "Manual: cargada o editada manualmente en Odoo.",
     )
-    margin_percent = fields.Float(
-        string="Ganancia financiera (%)",
-        digits=(16, 2),
-        default=0.0,
-        copy=True,
-        help="Margen financiero sobre el precio final de venta (con IVA incluido).\n"
-        "No es un recargo al costo.\n"
-        "Precio final = Costo ajustado / (1 - Ganancia / 100).\n"
-        "Debe ser menor a 100 %.",
-    )
 
     # ------------------------------------------------------------------
     # Validaciones
     # ------------------------------------------------------------------
-    @api.constrains("margin_binance_rate", "margin_bcv_rate", "margin_percent")
+    @api.constrains("margin_binance_rate", "margin_bcv_rate")
     def _check_margin_values(self):
-        """Rechaza tasas negativas y una ganancia financiera de 100 % o más."""
+        """Rechaza tasas Binance o BCV negativas."""
         for record in self:
             if record.margin_binance_rate < 0 or record.margin_bcv_rate < 0:
                 raise ValidationError(_("Las tasas Binance y BCV no pueden ser negativas."))
-            if record.margin_percent >= 100:
-                raise ValidationError(
-                    _(
-                        "La ganancia financiera debe ser menor a 100 % para poder "
-                        "calcular el precio de venta."
-                    )
-                )
 
     # ------------------------------------------------------------------
     # Tasa BCV
@@ -171,18 +164,17 @@ class ProductCustomMarginMixin(models.AbstractModel):
     # Cálculo y aplicación
     # ------------------------------------------------------------------
     def _margin_can_apply(self):
-        """Indica si el documento tiene todo lo necesario para calcular precios."""
+        """Indica si el documento tiene compañía USD y ambas tasas válidas."""
         self.ensure_one()
         return bool(
             self.company_id
             and self.company_id.currency_id.name == "USD"
             and self.margin_binance_rate > 0
             and self.margin_bcv_rate > 0
-            and self.margin_percent < 100
         )
 
     def _check_margin_inputs_ready(self):
-        """Valida las entradas del cálculo y lanza un error explicativo."""
+        """Valida compañía y tasas del documento, con error explicativo."""
         self.ensure_one()
         if not self.company_id or self.company_id.currency_id.name != "USD":
             raise UserError(
@@ -196,22 +188,18 @@ class ProductCustomMarginMixin(models.AbstractModel):
             missing.append(_("Tasa Binance USDT (Bs) mayor a cero"))
         if self.margin_bcv_rate <= 0:
             missing.append(_("Tasa BCV (Bs/USD) mayor a cero"))
-        if self.margin_percent >= 100:
-            missing.append(_("Ganancia financiera menor a 100 %"))
         if missing:
             raise UserError(_("Complete los datos del cálculo de venta: %s.") % ", ".join(missing))
 
     @api.model
     def _margin_sale_price_from_cost(self, cost_usd, binance_rate, bcv_rate, margin_percent):
-        """Calcula el precio final de venta (con IVA incluido) en USD.
+        """Calcula el precio de venta (base sin IVA) con margen financiero.
 
         Fórmula:
             Costo ajustado = Costo USD * Tasa Binance / Tasa BCV
-            Precio final   = Costo ajustado / (1 - Ganancia / 100)
+            Precio venta   = Costo ajustado / (1 - Ganancia / 100)
 
-        Al aplicarlo, el producto queda con ese precio de lista y con su impuesto
-        de venta configurado como IVA incluido para que el POS cobre ese precio
-        final. Devuelve ``0.0`` si la tasa BCV no es válida.
+        Devuelve ``0.0`` si la tasa BCV no es válida o la ganancia es >= 100 %.
         """
         if not bcv_rate or bcv_rate <= 0:
             return 0.0
@@ -222,41 +210,60 @@ class ProductCustomMarginMixin(models.AbstractModel):
         return price or 0.0
 
     def _margin_group_product_costs(self, entries):
-        """Agrupa ``(producto, cantidad, costo)`` por producto con costo promedio."""
+        """Agrupa líneas por producto con costo, precio y tasa IVA ponderados.
+
+        Cada entrada es un diccionario con ``product``, ``quantity``, ``cost``,
+        ``sale_price`` y ``tax_percent``. Devuelve una lista de diccionarios con
+        los valores promedio ponderados por cantidad para cada producto.
+        """
         buckets = {}
-        for product, quantity, cost in entries:
-            if not product or not quantity or quantity <= 0 or not cost or cost <= 0:
+        for entry in entries:
+            product = entry.get("product")
+            quantity = entry.get("quantity") or 0.0
+            cost = entry.get("cost") or 0.0
+            sale_price = entry.get("sale_price") or 0.0
+            if not product or quantity <= 0 or cost <= 0 or sale_price <= 0:
                 continue
             bucket = buckets.setdefault(
                 product.id,
-                {"product": product, "value": 0.0, "quantity": 0.0},
+                {
+                    "product": product,
+                    "quantity": 0.0,
+                    "cost_value": 0.0,
+                    "sale_value": 0.0,
+                    "tax_value": 0.0,
+                },
             )
-            bucket["value"] += cost * quantity
             bucket["quantity"] += quantity
+            bucket["cost_value"] += cost * quantity
+            bucket["sale_value"] += sale_price * quantity
+            bucket["tax_value"] += (entry.get("tax_percent") or 0.0) * quantity
         return [
-            (bucket["product"], bucket["value"] / bucket["quantity"]) for bucket in buckets.values()
+            {
+                "product": bucket["product"],
+                "cost": bucket["cost_value"] / bucket["quantity"],
+                "sale_price": bucket["sale_value"] / bucket["quantity"],
+                "tax_percent": bucket["tax_value"] / bucket["quantity"],
+            }
+            for bucket in buckets.values()
         ]
 
     def _margin_apply_product_costs(self, entries, grouped=None):
-        """Actualiza costo y precio final de los productos indicados.
+        """Actualiza costo, precio de venta e IVA de los productos indicados.
 
-        ``entries`` es una lista de tuplas ``(producto, cantidad, costo_unitario)``.
-        Si un producto aparece varias veces se usa su costo promedio ponderado por
-        cantidad. ``grouped`` permite reutilizar la agrupación ya calculada.
-        Devuelve la cantidad de productos actualizados.
+        ``entries`` contiene una entrada por línea de producto. Si un producto
+        aparece varias veces se usan valores promedio ponderados por cantidad.
+        ``grouped`` permite reutilizar la agrupación ya calculada. Devuelve la
+        cantidad de productos actualizados.
         """
         self.ensure_one()
         grouped = grouped if grouped is not None else self._margin_group_product_costs(entries)
         updated = 0
-        for product, cost in grouped:
-            sale_price = self._margin_sale_price_from_cost(
-                cost,
-                self.margin_binance_rate,
-                self.margin_bcv_rate,
-                self.margin_percent,
+        for group in grouped:
+            product = group["product"].with_company(self.company_id)
+            product._apply_margin_cost_and_price(
+                group["cost"], group["sale_price"], group["tax_percent"]
             )
-            product = product.with_company(self.company_id)
-            product._apply_margin_cost_and_price(cost, sale_price)
             updated += 1
         return updated
 
@@ -273,3 +280,332 @@ class ProductCustomMarginMixin(models.AbstractModel):
                 "next": {"type": "ir.actions.client", "tag": "reload"},
             },
         }
+
+
+class ProductCustomMarginLineMixin(models.AbstractModel):
+    """Campos editables y cálculo bidireccional por línea de compra o factura."""
+
+    _name = "product.custom.margin.line.mixin"
+    _description = "Cálculo de costo, ganancia, precio de venta, IVA y precio final"
+
+    margin_unit_cost_usd = fields.Float(
+        string="Costo unitario (USD)",
+        digits=AMOUNT_DIGITS,
+        default=0.0,
+        help="Costo neto por unidad del producto en USD (moneda de la compañía).\n"
+        "Se propone desde el precio de la línea con descuento y sin impuestos, "
+        "pero puede editarlo. Este es el costo que se aplica a Inventario.",
+    )
+    margin_gain_percent = fields.Float(
+        string="% de ganancia",
+        digits=(16, 2),
+        default=0.0,
+        help="Margen financiero sobre el precio de venta (sin IVA).\n"
+        "No es un recargo al costo.\n"
+        "Precio de venta = Costo ajustado / (1 - % de ganancia / 100).\n"
+        "Debe ser menor a 100 %.",
+    )
+    margin_sale_price_usd = fields.Float(
+        string="Precio de venta",
+        digits=AMOUNT_DIGITS,
+        default=0.0,
+        help="Precio de venta unitario en USD sin IVA, redondeado a la moneda.\n"
+        "Es el precio de lista que se aplica al producto y que el POS toma como base "
+        "antes de sumar el IVA.",
+    )
+    margin_tax_percent = fields.Float(
+        string="IVA (%)",
+        digits=(16, 2),
+        default=0.0,
+        help="Porcentaje de IVA de venta aplicable al producto en la compañía.\n"
+        "Al aplicar se asigna al producto el impuesto de venta equivalente con IVA "
+        "excluido (el POS suma este IVA sobre el precio de venta).",
+    )
+    margin_tax_amount_usd = fields.Float(
+        string="IVA (USD)",
+        digits=AMOUNT_DIGITS,
+        default=0.0,
+        help="Monto unitario del IVA de venta en USD: Precio de venta × IVA %.",
+    )
+    margin_final_price_usd = fields.Float(
+        string="Precio final",
+        digits=AMOUNT_DIGITS,
+        default=0.0,
+        help="Precio final unitario que paga el cliente: Precio de venta + IVA.\n"
+        "Si lo modifica, se recalcula el precio de venta y el % de ganancia.",
+    )
+    margin_onchange_guard = fields.Char(
+        store=False,
+        copy=False,
+        readonly=True,
+        help="Campo técnico no almacenado para evitar onchanges recursivos.",
+    )
+
+    # ------------------------------------------------------------------
+    # Métodos que implementa cada modelo concreto
+    # ------------------------------------------------------------------
+    def _margin_get_company(self):
+        """Devuelve la compañía del documento (implementado en cada modelo)."""
+        raise NotImplementedError
+
+    def _margin_get_rates(self):
+        """Devuelve ``(tasa_binance, tasa_bcv)`` del documento."""
+        raise NotImplementedError
+
+    def _get_margin_default_cost_usd(self):
+        """Costo unitario USD sugerido desde el precio del documento."""
+        raise NotImplementedError
+
+    def _margin_get_sync_context(self):
+        """Contexto interno para escrituras de recálculo sin reentrada."""
+        return {"product_custom_margin_line_sync": True}
+
+    def _get_margin_default_tax_percent(self):
+        """Porcentaje de IVA de venta del producto para la compañía del documento."""
+        self.ensure_one()
+        company = self._margin_get_company()
+        product = self.product_id
+        if not company or not product:
+            return 0.0
+        taxes = product.taxes_id.filtered(
+            lambda tax: (
+                tax.type_tax_use == "sale"
+                and tax.company_id == company
+                and tax.amount_type == "percent"
+            )
+        )
+        return sum(taxes.mapped("amount")) if taxes else 0.0
+
+    def _get_margin_default_gain_percent(self):
+        """Ganancia (%) actual del producto, usada al agregar una línea nueva."""
+        self.ensure_one()
+        product = self.product_id
+        if product and "margin_percent" in product._fields:
+            return product.margin_percent or 0.0
+        return 0.0
+
+    # ------------------------------------------------------------------
+    # Cálculos
+    # ------------------------------------------------------------------
+    def _margin_round(self, value):
+        """Redondea un importe a la precisión de la moneda de la compañía."""
+        company = self._margin_get_company()
+        currency = company.currency_id if company else self.env.company.currency_id
+        return currency.round(value or 0.0)
+
+    def _margin_adjusted_cost(self):
+        """Costo unitario ajustado por la brecha Binance/BCV."""
+        binance_rate, bcv_rate = self._margin_get_rates()
+        if not bcv_rate or bcv_rate <= 0:
+            return 0.0
+        return (self.margin_unit_cost_usd or 0.0) * (binance_rate or 0.0) / bcv_rate
+
+    @api.model
+    def _margin_gain_from_sale(self, sale_price, adjusted_cost):
+        """Margen financiero (%) obtenido para un precio de venta dado."""
+        if not sale_price or sale_price <= 0 or not adjusted_cost or adjusted_cost <= 0:
+            return 0.0
+        return (sale_price - adjusted_cost) / sale_price * 100.0
+
+    def _margin_recalc_from_gain(self):
+        """Recalcula precio de venta, IVA y precio final desde costo y % ganancia."""
+        for line in self:
+            adjusted = line._margin_adjusted_cost()
+            gain = line.margin_gain_percent or 0.0
+            sale_price = 0.0
+            if adjusted > 0 and gain < 100:
+                sale_price = line._margin_round(adjusted / (1.0 - gain / 100.0))
+            line.margin_sale_price_usd = sale_price
+            tax_amount = line._margin_round(sale_price * (line.margin_tax_percent or 0.0) / 100.0)
+            line.margin_tax_amount_usd = tax_amount
+            line.margin_final_price_usd = line._margin_round(sale_price + tax_amount)
+
+    def _margin_recalc_from_sale(self):
+        """Recalcula ganancia, IVA y precio final desde el precio de venta."""
+        for line in self:
+            sale_price = line._margin_round(line.margin_sale_price_usd)
+            line.margin_sale_price_usd = sale_price
+            line.margin_gain_percent = line._margin_gain_from_sale(
+                sale_price, line._margin_adjusted_cost()
+            )
+            tax_amount = line._margin_round(sale_price * (line.margin_tax_percent or 0.0) / 100.0)
+            line.margin_tax_amount_usd = tax_amount
+            line.margin_final_price_usd = line._margin_round(sale_price + tax_amount)
+
+    def _margin_recalc_from_tax_percent(self):
+        """Recalcula el monto de IVA y el precio final desde el % de IVA."""
+        for line in self:
+            sale_price = line._margin_round(line.margin_sale_price_usd)
+            line.margin_sale_price_usd = sale_price
+            tax_amount = line._margin_round(sale_price * (line.margin_tax_percent or 0.0) / 100.0)
+            line.margin_tax_amount_usd = tax_amount
+            line.margin_final_price_usd = line._margin_round(sale_price + tax_amount)
+
+    def _margin_recalc_from_tax_amount(self):
+        """Recalcula el % de IVA y el precio final desde el monto de IVA."""
+        for line in self:
+            sale_price = line._margin_round(line.margin_sale_price_usd)
+            tax_amount = line._margin_round(line.margin_tax_amount_usd)
+            line.margin_sale_price_usd = sale_price
+            line.margin_tax_amount_usd = tax_amount
+            line.margin_tax_percent = tax_amount / sale_price * 100.0 if sale_price > 0 else 0.0
+            line.margin_final_price_usd = line._margin_round(sale_price + tax_amount)
+
+    def _margin_recalc_from_final(self):
+        """Recalcula precio de venta, IVA y ganancia desde el precio final.
+
+        Mantiene el % de IVA: Precio de venta = Precio final / (1 + IVA % / 100).
+        Luego recalcula el % de ganancia frente al costo ajustado.
+        """
+        for line in self:
+            final_price = line._margin_round(line.margin_final_price_usd)
+            tax_percent = line.margin_tax_percent or 0.0
+            divisor = 1.0 + tax_percent / 100.0
+            sale_price = line._margin_round(final_price / divisor) if divisor > 0 else final_price
+            line.margin_final_price_usd = final_price
+            line.margin_sale_price_usd = sale_price
+            line.margin_tax_amount_usd = line._margin_round(final_price - sale_price)
+            line.margin_gain_percent = line._margin_gain_from_sale(
+                sale_price, line._margin_adjusted_cost()
+            )
+
+    def _margin_onchange_dispatch(self, source):
+        """Ejecuta el recálculo del campo editado una sola vez por onchange.
+
+        Odoo 19 reejecuta los onchange de los campos derivados que cambiaron; el
+        guard evita que el precio de venta, IVA o precio final se recalienten
+        entre sí y degraden la ganancia o el % de IVA.
+        """
+        for line in self:
+            if line.margin_onchange_guard:
+                continue
+            line.margin_onchange_guard = "1"
+            line._margin_apply_explicit({source}, is_new=False)
+
+    def _margin_apply_explicit(self, explicit, is_new=False):
+        """Aplica el recálculo según los campos editados explícitamente."""
+        if "margin_final_price_usd" in explicit:
+            self._margin_recalc_from_final()
+            return
+        if "margin_sale_price_usd" in explicit:
+            self._margin_recalc_from_sale()
+            return
+        base_changed = bool(explicit & {"margin_unit_cost_usd", "margin_gain_percent"})
+        if base_changed or (is_new and not explicit):
+            self._margin_recalc_from_gain()
+        elif (
+            is_new
+            and explicit
+            and not (explicit & {"margin_sale_price_usd", "margin_final_price_usd"})
+        ):
+            self._margin_recalc_from_gain()
+        if "margin_tax_amount_usd" in explicit:
+            self._margin_recalc_from_tax_amount()
+        elif "margin_tax_percent" in explicit and not base_changed:
+            self._margin_recalc_from_tax_percent()
+
+    def _margin_initialize_line(self, vals):
+        """Inicializa una línea nueva con los valores explícitos o sugeridos."""
+        explicit = MARGIN_LINE_FIELDS & set(vals)
+        if MARGIN_LINE_FIELDS.issubset(vals):
+            return
+        if "margin_unit_cost_usd" not in vals:
+            self.margin_unit_cost_usd = self._get_margin_default_cost_usd()
+        if "margin_tax_percent" not in vals:
+            self.margin_tax_percent = self._get_margin_default_tax_percent()
+        if not (
+            explicit & {"margin_gain_percent", "margin_sale_price_usd", "margin_final_price_usd"}
+        ):
+            self.margin_gain_percent = self._get_margin_default_gain_percent()
+        self._margin_apply_explicit(explicit, is_new=True)
+
+    def _margin_apply_write_defaults(self, vals, explicit, has_trigger, product_changed):
+        """Completa costo, IVA y ganancia sugeridos tras un cambio de datos."""
+        if not has_trigger:
+            return
+        if "margin_unit_cost_usd" not in vals:
+            self.margin_unit_cost_usd = self._get_margin_default_cost_usd()
+        if not product_changed:
+            return
+        if "margin_tax_percent" not in vals:
+            self.margin_tax_percent = self._get_margin_default_tax_percent()
+        price_fields = {
+            "margin_gain_percent",
+            "margin_sale_price_usd",
+            "margin_final_price_usd",
+            "margin_tax_amount_usd",
+        }
+        if not (explicit & price_fields):
+            self.margin_gain_percent = self._get_margin_default_gain_percent()
+
+    def _margin_recalc_after_write(self, explicit, has_trigger):
+        """Aplica el recálculo que corresponde a los campos escritos por ORM."""
+        base_changed = has_trigger or bool(
+            explicit & {"margin_unit_cost_usd", "margin_gain_percent"}
+        )
+        price_explicit = bool(explicit & {"margin_sale_price_usd", "margin_final_price_usd"})
+        if base_changed and not price_explicit:
+            self._margin_recalc_from_gain()
+        if "margin_final_price_usd" in explicit:
+            self._margin_recalc_from_final()
+            return
+        if "margin_sale_price_usd" in explicit:
+            self._margin_recalc_from_sale()
+            return
+        if "margin_tax_amount_usd" in explicit:
+            self._margin_recalc_from_tax_amount()
+        elif "margin_tax_percent" in explicit:
+            self._margin_recalc_from_tax_percent()
+
+    def _margin_after_write(self, vals, trigger_fields, product_changed):
+        """Recalcula una línea existente tras cambiar precio, producto o márgenes."""
+        explicit = MARGIN_LINE_FIELDS & set(vals)
+        has_trigger = bool(trigger_fields & set(vals))
+        if not explicit and not has_trigger:
+            return
+        if MARGIN_LINE_FIELDS.issubset(vals):
+            # El formulario envía el conjunto completo ya coherente tras el onchange.
+            return
+        lines = self.with_context(**self._margin_get_sync_context())
+        for line in lines:
+            line._margin_apply_write_defaults(vals, explicit, has_trigger, product_changed)
+            line._margin_recalc_after_write(explicit, has_trigger)
+
+    # ------------------------------------------------------------------
+    # Validaciones
+    # ------------------------------------------------------------------
+    @api.constrains(
+        "margin_gain_percent",
+        "margin_tax_percent",
+        "margin_unit_cost_usd",
+        "margin_sale_price_usd",
+        "margin_tax_amount_usd",
+        "margin_final_price_usd",
+    )
+    def _check_margin_line_values(self):
+        """Valida ganancia menor a 100 % y valores no negativos por línea."""
+        for line in self:
+            if line.margin_gain_percent >= 100:
+                raise ValidationError(
+                    _(
+                        "El porcentaje de ganancia debe ser menor a 100 % para poder "
+                        "calcular el precio de venta."
+                    )
+                )
+            if line.margin_tax_percent < 0:
+                raise ValidationError(_("El porcentaje de IVA no puede ser negativo."))
+            if any(
+                value < 0
+                for value in (
+                    line.margin_unit_cost_usd,
+                    line.margin_sale_price_usd,
+                    line.margin_tax_amount_usd,
+                    line.margin_final_price_usd,
+                )
+            ):
+                raise ValidationError(
+                    _(
+                        "El costo, el precio de venta, el IVA y el precio final no "
+                        "pueden ser negativos."
+                    )
+                )

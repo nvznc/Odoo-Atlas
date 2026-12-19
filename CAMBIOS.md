@@ -1434,3 +1434,128 @@ Ajuste solicitado tras confirmar el negocio:
 3. En cargas masivas o concurrencia extrema, revisar si la reversión bloqueada
    por cambio posterior del producto requiere un flujo de aprobación gerencial;
    hoy se resuelve ajustando manualmente el producto o con nota de crédito.
+
+---
+
+## 18. Cálculo por línea, campos editables y filtrado de columnas (2026-12-19)
+
+Nuevo ajuste solicitado: la ganancia deja de ser general para el documento y
+pasa a cada línea de producto; todos los campos del cálculo son editables y se
+pueden ocultar/mostrar columnas de Odoo con el filtrado de campos.
+
+### 18.1 Cambios funcionales (versión `19.0.4.0.0`)
+
+- **Sin ganancia general en cabecera:** se elimina `margin_percent` de la
+  cabecera de orden/factura. La cabecera conserva solo Tasa Binance, Tasa BCV,
+  fecha/origen BCV y botón Recargar BCV.
+- **Campos por línea** (`purchase.order.line` y `account.move.line`, mediante
+  el mixin abstracto `product.custom.margin.line.mixin`):
+  1. `margin_unit_cost_usd` — Costo unitario (USD), editable.
+  2. `margin_gain_percent` — % de ganancia, editable.
+  3. `margin_sale_price_usd` — Precio de venta (sin IVA), editable.
+  4. `margin_tax_percent` — IVA (%), editable.
+  5. `margin_tax_amount_usd` — IVA (USD), editable.
+  6. `margin_final_price_usd` — Precio final (venta + IVA), editable.
+  7. `margin_final_price_bs` — Precio final (Bs), calculado, opcional oculto.
+- **Fórmulas por línea**:
+  `Costo ajustado = Costo unitario * Binance / BCV`;
+  `Precio de venta = Costo ajustado / (1 - % ganancia / 100)`;
+  `IVA USD = Precio de venta * IVA % / 100`;
+  `Precio final = Precio de venta + IVA USD`. Los importes se redondean a la
+  moneda de la compañía (USD).
+- **Ejemplo validado:** costo 5 USD, Binance = BCV, ganancia 30 %, IVA 16 % →
+  Precio de venta 7,14 USD, IVA 1,14 USD, Precio final 8,28 USD.
+- **Edición bidireccional**:
+  - Costo → mantiene ganancia y recalcula venta, IVA y final.
+  - % ganancia → recalcula venta, IVA y final.
+  - Precio de venta → recalcula % ganancia, IVA y final.
+  - IVA % → recalcula monto de IVA y final.
+  - IVA monto → recalcula % IVA y final.
+  - Precio final → mantiene IVA %, recalcula Precio de venta = final / (1 + IVA
+    % / 100), monto de IVA y **% de ganancia**.
+- **Protección de onchanges recursivos:** Odoo 19 reejecuta onchange de campos
+  derivados; se agregó el campo técnico no almacenado `margin_onchange_guard`
+  para que el recálculo ocurra una sola vez y no degrade ganancia/IVA por
+  redondeos sucesivos.
+- **Valores por defecto al agregar producto:** costo desde el precio de compra
+  neto; % ganancia desde la Ganancia (%) del producto; IVA % desde el impuesto
+  de venta porcentual del producto en la compañía.
+- **Cambio de tasas en cabecera:** recalcula cada línea desde su costo y su
+  propio % de ganancia (por onchange y por `write` ORM).
+- **Heredación orden → factura:** `_prepare_account_move_line` traslada costo,
+  % ganancia e IVA % de cada línea de compra a la factura; la cabecera traslada
+  las tasas.
+
+### 18.2 Columnas y filtrado de campos
+
+- En la lista embebida de `purchase.order` y en `invoice_line_ids` de
+  `account.move`, las columnas propias se insertan en el orden solicitado
+  después de Producto/Cantidad/UdM:
+  Costo unitario, % de ganancia, Precio de venta, IVA (%), IVA (USD), Precio
+  final y Precio final (Bs) opcional oculto.
+- **Precio unitario** (`price_unit`), **Impuestos** (`tax_ids`), **Descuento** e
+  **Importe** (`price_subtotal`) quedan con `optional="hide"`: ocultos por
+  defecto y disponibles para mostrar/ocultar con el filtro de campos
+  (columnas opcionales) de Odoo. Todas las columnas propias usan
+  `optional="show"` (excepto Bs con `optional="hide"`).
+- Se actualizan también la lista y el formulario independientes de líneas de
+  compra.
+
+### 18.3 Aplicación al producto, IVA y reversión
+
+- Se retira la conversión a IVA incluido de la versión 19.0.3.0.0: el precio de
+  venta aplicado al producto es **sin IVA** y el impuesto de venta de la
+  compañía se reemplaza por uno equivalente **con IVA excluido** a la tasa
+  IVA % de la línea.
+- Se reutiliza un impuesto existente de la compañía con la misma tasa y
+  `price_include` falso; si no existe, se crea copiando el impuesto actual del
+  producto o el impuesto de venta por defecto de la compañía con
+  `price_include_override = tax_excluded` y nombre `IVA X%`.
+- Un producto que venía con IVA incluido (versión 19.0.3.0.0) se convierte al
+  impuesto excluido equivalente; el POS vuelve a sumar el IVA y cobra el Precio
+  final (7,14 + 16 % = 8,28).
+- Los impuestos de otras compañías no se modifican. Si el producto no tiene
+  impuesto de venta en la compañía y la línea tiene IVA 0 %, no se agrega
+  impuesto.
+- Se mantiene la reversión controlada con `product.custom.margin.log`: al pasar
+  a borrador, cancelar o eliminar un borrador aplicado se restauran costo,
+  precio de venta (sin IVA), ganancia e impuestos de venta de la compañía; si el
+  producto cambió después, se bloquea con `UserError`.
+- **Botón Aplicar costo y precio:** se mantiene. Los campos de la línea son
+  editables y guardan el cálculo, pero no actualizan el maestro de producto
+  hasta pulsar el botón, confirmar la orden o validar la factura. El botón
+  permite aplicar y revisar el producto antes de confirmar/validar y reaplicar
+  tras cambiar tasas; la aplicación automática al confirmar/validar sigue
+  activa.
+
+### 18.4 Pruebas realizadas
+
+- Base temporal aislada `odoo_margin_test` desde `odoo_atlas`: upgrade de
+  `product_custom_margin` a `19.0.4.0.0` y
+  `--test-tags /product_custom_margin`: **60 pruebas, 0 fallos, 0 errores**
+  (`24` de margen de producto y `36` de compras/facturas).
+- Cubre: cálculo por línea con IVA 16 % (5 → venta 7,14, IVA 1,14, final 8,28),
+  ganancia distinta por producto, edición de cada campo por ORM y Form,
+  edición de precio final con ajuste de ganancia, cambio de tasas en cabecera,
+  orden y atributos `optional` de columnas en vistas compiladas, herencia
+  orden → factura, IVA de compra incluido, conversión de impuesto incluido
+  previo a excluido, validaciones, reversión controlada y regresión del margen
+  de producto.
+- Ruff check y Ruff format check: OK. XML, CSV y compileall: OK.
+- CI de GitHub se ejecuta al publicar este cambio.
+
+### 18.5 Archivos modificados
+
+- `models/margin_mixin.py`: mixin de cabecera (sin `margin_percent`) y nuevo
+  mixin de línea con campos, cálculos, guard de onchange y validaciones.
+- `models/purchase_order_line.py`, `models/account_move_line.py`: heredan el
+  mixin de línea, onchange, create/write, herencia a factura y precio final Bs.
+- `models/purchase_order.py`, `models/account_move.py`: entradas por línea,
+  cambio de tasas por onchange/ORM y ajuste de mensajes.
+- `models/product_product.py`: reemplazo por impuesto excluido a la tasa de la
+  línea y aplicación de precio de venta sin IVA.
+- `views/purchase_views.xml`, `views/account_move_views.xml`: nuevos campos,
+  orden, atributos opcionales y textos.
+- `tests/test_purchase_margin.py`: suite reescrita para el cálculo por línea.
+- `__manifest__.py`: versión `19.0.4.0.0` y descripción.
+- `README.md` del addon, `README.md` raíz, `CAMBIOS.md`.

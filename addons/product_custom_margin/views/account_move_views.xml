@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo>
 
-    <!-- Factura de proveedor: tasas, ganancia, costo editable y precio calculado -->
+    <!-- Factura de proveedor: tasas en cabecera y cálculo editable por línea -->
     <record id="view_move_form_custom_margin" model="ir.ui.view">
         <field name="name">account.move.form.custom.margin</field>
         <field name="model">account.move</field>
@@ -25,7 +25,6 @@
                 >
                     <group name="custom_margin_inputs">
                         <field name="margin_binance_rate" readonly="state != 'draft'"/>
-                        <field name="margin_percent" readonly="state != 'draft'"/>
                     </group>
                     <group name="custom_margin_bcv">
                         <label for="margin_bcv_rate"/>
@@ -46,16 +45,22 @@
                     </group>
                     <div colspan="2" class="text-muted">
                         Costo ajustado = Costo unitario USD × Tasa Binance / Tasa BCV.
-                        Precio final = Costo ajustado / (1 − Ganancia / 100).
-                        Al validar la factura se actualizan el costo en Inventario y el precio
-                        final en USD con IVA incluido (el impuesto de venta del producto se
-                        configura como IVA incluido). Puede editar el costo unitario en la línea.
+                        En cada línea: Precio de venta = Costo ajustado / (1 − % de ganancia / 100);
+                        IVA = Precio de venta × IVA %; Precio final = Precio de venta + IVA.
+                        Al validar la factura se actualizan costo, precio de venta sin IVA e impuesto
+                        de venta del producto. Todos los campos de la línea son editables.
                     </div>
                 </group>
             </xpath>
-            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='price_unit']" position="after">
+
+            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='product_uom_id'][1]" position="after">
                 <field
                     name="margin_unit_cost_usd"
+                    optional="show"
+                    column_invisible="parent.move_type != 'in_invoice'"
+                />
+                <field
+                    name="margin_gain_percent"
                     optional="show"
                     column_invisible="parent.move_type != 'in_invoice'"
                 />
@@ -65,10 +70,39 @@
                     column_invisible="parent.move_type != 'in_invoice'"
                 />
                 <field
-                    name="margin_sale_price_bs"
+                    name="margin_tax_percent"
+                    optional="show"
+                    column_invisible="parent.move_type != 'in_invoice'"
+                />
+                <field
+                    name="margin_tax_amount_usd"
+                    optional="show"
+                    column_invisible="parent.move_type != 'in_invoice'"
+                />
+                <field
+                    name="margin_final_price_usd"
+                    optional="show"
+                    column_invisible="parent.move_type != 'in_invoice'"
+                />
+                <field
+                    name="margin_final_price_bs"
                     optional="hide"
                     column_invisible="parent.move_type != 'in_invoice'"
                 />
+            </xpath>
+
+            <!-- Precio unitario e Importe ocultos por defecto, disponibles en el filtro de campos -->
+            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='price_unit']" position="attributes">
+                <attribute name="optional">hide</attribute>
+            </xpath>
+            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='discount']" position="attributes">
+                <attribute name="optional">hide</attribute>
+            </xpath>
+            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='tax_ids']" position="attributes">
+                <attribute name="optional">hide</attribute>
+            </xpath>
+            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='price_subtotal']" position="attributes">
+                <attribute name="optional">hide</attribute>
             </xpath>
         </field>
     </record>
