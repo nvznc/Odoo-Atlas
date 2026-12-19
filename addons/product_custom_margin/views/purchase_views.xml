@@ -1,0 +1,92 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Orden de compra: tasas, ganancia y botón para aplicar a los productos -->
+    <record id="purchase_order_form_custom_margin" model="ir.ui.view">
+        <field name="name">purchase.order.form.custom.margin</field>
+        <field name="model">purchase.order</field>
+        <field name="inherit_id" ref="purchase.purchase_order_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/button[@id='draft_confirm']" position="after">
+                <button
+                    name="action_apply_margin_cost_and_price"
+                    type="object"
+                    string="Aplicar costo y precio"
+                    class="btn-secondary"
+                    invisible="state == 'cancel' or locked"
+                />
+            </xpath>
+            <xpath expr="//sheet/group[1]" position="after">
+                <group
+                    name="custom_margin_group"
+                    string="Cálculo de venta en Bs (Venezuela)"
+                    invisible="state == 'cancel'"
+                >
+                    <group name="custom_margin_inputs">
+                        <field name="margin_binance_rate"/>
+                        <field name="margin_percent"/>
+                    </group>
+                    <group name="custom_margin_bcv">
+                        <label for="margin_bcv_rate"/>
+                        <div class="o_row">
+                            <field name="margin_bcv_rate"/>
+                            <button
+                                name="action_refresh_margin_bcv_rate"
+                                type="object"
+                                string="Recargar BCV"
+                                icon="fa-refresh"
+                                class="btn-link"
+                                title="Leer la última tasa BCV guardada en Odoo"
+                            />
+                        </div>
+                        <field name="margin_bcv_rate_date" readonly="1" invisible="not margin_bcv_rate_date"/>
+                        <field name="margin_bcv_rate_source" readonly="1" invisible="not margin_bcv_rate_source"/>
+                    </group>
+                    <div colspan="2" class="text-muted">
+                        Costo ajustado = Costo unitario USD × Tasa Binance / Tasa BCV.
+                        Precio de venta = Costo ajustado / (1 − Ganancia / 100).
+                        El precio se guarda en USD sin IVA; el POS lo convierte a Bs con la tasa BCV.
+                    </div>
+                </group>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/list/field[@name='price_unit']" position="after">
+                <field name="margin_unit_cost_usd" optional="show"/>
+                <field name="margin_sale_price_usd" optional="show"/>
+                <field name="margin_sale_price_bs" optional="hide"/>
+            </xpath>
+            <xpath expr="//field[@name='order_line']/form//field[@name='price_unit']" position="after">
+                <field name="margin_unit_cost_usd"/>
+                <field name="margin_sale_price_usd"/>
+                <field name="margin_sale_price_bs"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Lista y formulario independientes de líneas de compra -->
+    <record id="purchase_order_line_tree_custom_margin" model="ir.ui.view">
+        <field name="name">purchase.order.line.list.custom.margin</field>
+        <field name="model">purchase.order.line</field>
+        <field name="inherit_id" ref="purchase.purchase_order_line_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='price_unit']" position="after">
+                <field name="margin_unit_cost_usd" optional="show"/>
+                <field name="margin_sale_price_usd" optional="show"/>
+                <field name="margin_sale_price_bs" optional="hide"/>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="purchase_order_line_form2_custom_margin" model="ir.ui.view">
+        <field name="name">purchase.order.line.form2.custom.margin</field>
+        <field name="model">purchase.order.line</field>
+        <field name="inherit_id" ref="purchase.purchase_order_line_form2"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='price_unit']" position="after">
+                <field name="margin_unit_cost_usd"/>
+                <field name="margin_sale_price_usd"/>
+                <field name="margin_sale_price_bs"/>
+            </xpath>
+        </field>
+    </record>
+
+</odoo>

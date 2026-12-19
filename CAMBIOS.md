@@ -1209,3 +1209,119 @@ sincronizado y la documentación (`README.md` del addon, `CAMBIOS.md` y
 `README.md` del repositorio). El directorio local de trabajo no era un
 repositorio git; se clonó el remoto, se copió el addon y se verificó que no se
 incluyeran `__pycache__`, bases de datos ni credenciales.
+
+---
+
+## 16. Addon Custom Margin de compras, inventario y POS (2026-12-19)
+
+Se amplía `product_custom_margin` (antes solo margen del producto) para cubrir
+el flujo de compras en Venezuela: costo de compra a Inventario y precio de venta
+en USD listo para el POS, usando tasa Binance manual, tasa BCV y ganancia
+financiera.
+
+### 16.1 Funcionalidad
+
+- **Orden de compra**: campos de cabecera `margin_binance_rate` (manual),
+  `margin_bcv_rate` (se completa desde `res.currency.rate`, editable y con botón
+  Recargar BCV), fecha y origen de la tasa BCV y `margin_percent`. Por línea se
+  muestran costo neto USD, precio de venta USD y precio de venta Bs.
+- **Cálculo**:
+  `Costo ajustado = Costo USD × Binance / BCV`;
+  `Precio venta = Costo ajustado / (1 − Ganancia / 100)`, con margen financiero
+  sobre el precio de venta y redondeo a la moneda de la compañía.
+- **Aplicación**: botón **Aplicar costo y precio** en la orden; aplicación
+  automática al confirmar/aprobar si las tasas están completas. En la factura de
+  proveedor se heredan las tasas de la orden, el costo unitario es editable en
+  borrador, hay botón de aplicación manual y se aplica automáticamente al
+  validar (`account.move._post`).
+- **Producto**: escribe `standard_price` en la variante (por compañía),
+  `list_price` en la plantilla (USD sin IVA) y `margin_percent` efectivo. Usa
+  promedio ponderado si el mismo producto aparece en varias líneas.
+- **Compatibilidad**: sin dependencia dura de `currency_rate_bcv`,
+  `pos_bcv_multi_currency` ni `pos_ve_fiscal`; lee la tasa BCV guardada
+  (prefiere VEF, acepta VES) y no modifica esos addons.
+- **Correcciones al margen de producto existente**: se evita la degradación de
+  la ganancia por redondeo al editar el costo (25,00 → 24,99), se salta la
+  inicialización en productos multi-variante (antes podía asignar 100 %) y se
+  ignora el costo de plantilla en multi-variante para no mover el precio con un
+  costo no guardado.
+
+### 16.2 Archivos principales
+
+- `addons/product_custom_margin/models/margin_mixin.py`: tasas, lectura BCV,
+  validaciones, fórmula y aplicación a productos.
+- `addons/product_custom_margin/models/purchase_order.py` y
+  `purchase_order_line.py`: cabecera, botón, confirmación, herencia a factura y
+  vista previa por línea.
+- `addons/product_custom_margin/models/account_move.py` y
+  `account_move_line.py`: costo editable, botón en borrador y aplicación al
+  validar.
+- `addons/product_custom_margin/views/purchase_views.xml` y
+  `account_move_views.xml`.
+- `addons/product_custom_margin/tests/test_purchase_margin.py`: 19 pruebas
+  nuevas.
+- `addons/product_custom_margin/README.md`: fórmula, configuración venezolana,
+  compatibilidad, instalación, pruebas y limitaciones.
+- `README.md` raíz y `.github/workflows/ci.yml`.
+
+### 16.3 Decisiones de cálculo y configuración
+
+- La ganancia es margen financiero sobre el precio de venta
+  (`/(1 − Ganancia/100)`), coherente con el campo **Ganancia (%)** existente.
+  No es un recargo lineal ni una división literal por el porcentaje.
+- El costo es el neto de la línea: precio con descuento, sin IVA (o subtotal
+  neto si el impuesto de compra está incluido), convertido a USD y a la unidad
+  del producto.
+- El precio de venta se guarda **sin IVA**. La configuración recomendada es
+  compañía USD, `account_price_include = tax_excluded`, moneda VEF activa,
+  impuesto de venta 16 % excluido y POS con `bcv_enabled`, `bcv_currency_id =
+  VEF` y diario/listas en USD según `pos_bcv_multi_currency`.
+- El efecto cambiario se refleja en el margen efectivo del producto
+  (`Ganancia (%)`), mientras que la orden/factura conserva la ganancia
+  financiera escrita por el usuario.
+
+### 16.4 Pruebas realizadas
+
+- Base temporal `odoo_margin_test`, creada con `pg_dump`/`pg_restore` de una
+  copia aislada de `odoo_atlas` (sin tocar la base activa del 8070).
+- Upgrade de `product_custom_margin` de `19.0.1.1.0` a `19.0.2.0.0` y suite
+  `--test-tags /product_custom_margin`: **43 pruebas, 0 fallos, 0 errores**
+  (`24` de margen de producto y `19` de compras/facturas).
+- Validación de vistas compiladas con `get_views` para `purchase.order` y
+  `account.move`: los campos y botones nuevos están presentes.
+- `ruff check addons/product_custom_margin` y
+  `ruff format --check addons/product_custom_margin`: OK.
+- Parseo XML y `compileall` del addon: OK.
+
+### 16.5 Producción y CI
+
+- El workflow de CI instala y prueba `product_custom_margin` junto con los
+  addons BCV/POS existentes (`--test-tags=...,/product_custom_margin`).
+- La instancia activa del 8070 (`odoo_atlas`) no se modificó durante el
+  desarrollo porque el servicio `odoo-atlas-19.0` requiere permisos de
+  administrador para reiniciarse. Para aplicarla: copiar esta versión de
+  `product_custom_margin` a `C:\Users\Antho\Downloads\odoo_atlas\addons`,
+  ejecutar `-u product_custom_margin` con el servicio detenido y volver a
+  iniciar el servicio.
+- En la PC destino: copiar `product_custom_margin` al `addons_path`, ejecutar
+  `-u product_custom_margin` y reiniciar Odoo. No requiere instalar
+  `point_of_sale` en el 8070.
+- En la instalación principal `C:\odoo\addons\currency_rate_bcv` está la
+  versión VEF/EUR `19.0.1.1.0`, mientras que la copia del repositorio sigue
+  siendo la versión VES anterior; este cambio no la modifica y el addon de
+  márgenes lee ambas monedas.
+
+### 16.6 Pendientes y decisiones a confirmar
+
+1. Confirmar que la ganancia financiera deseada es margen sobre precio de venta
+   (`/(1 − m/100)`) y no recargo sobre costo (`×(1 + m/100)`).
+2. Confirmar el lado de la tasa Binance (compra/venta/promedio P2P) y que el
+   margen se calcula antes de IVA.
+3. Confirmar método de costeo **Precio estándar** en las categorías de producto;
+   con AVCO/FIFO Odoo puede recalcular el costo desde la valoración.
+4. Definir si se requiere reversión automática de costo/precio al pasar una
+   factura validada a borrador o cancelarla (hoy no se revierte).
+5. Si se agrupan varias órdenes en una sola factura, la cabecera toma las tasas
+   de la primera orden; validar si se requiere una factura por orden.
+6. Sincronizar en el repositorio la versión VEF/EUR de `currency_rate_bcv`
+   desplegada en `C:\odoo\addons` si se desea que el CI reproduzca producción.
