@@ -1,6 +1,6 @@
 {
     "name": "Custom Margin - Compras, Inventario y POS (Venezuela)",
-    "version": "19.0.5.0.0",
+    "version": "19.0.5.0.1",
     "category": "Purchases/Purchases",
     "summary": "Costo editable y cálculo por línea de ganancia, precio de venta, IVA "
     "y precio final; el descuento de compra solo afecta el costo unitario.",
@@ -15,8 +15,8 @@ Extiende el margen financiero de productos al flujo de compras:
   (VEF/VES) en la cabecera del documento.
 * El cálculo es por línea de producto, no general para el documento. El orden
   visible de columnas es: Producto, Cantidad, Costo unitario (USD), % de
-  ganancia, Precio de venta, % de descuento, IVA (%), IVA (USD) y Precio final.
-  Todos los campos de cálculo son editables.
+  ganancia, Precio de venta, IVA (%), IVA (USD), Precio final y % de descuento
+  al final. Todos los campos de cálculo son editables.
 * El % de descuento de compra solo afecta el Costo unitario (regla de compras
   Venezuela): mantiene el Precio de venta y recalcula automáticamente el % de
   ganancia.

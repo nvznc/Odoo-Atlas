@@ -1632,3 +1632,47 @@ Ajuste solicitado sobre la línea de compra/factura:
 - `__manifest__.py`: versión `19.0.5.0.0` y descripción.
 - `tests/test_purchase_margin.py`: pruebas de descuento y de orden de columnas.
 - `README.md` del addon, `README.md` raíz y `CAMBIOS.md`.
+
+---
+
+## 20. Mover la columna de descuento al final de la línea (2026-12-21)
+
+Ajuste solicitado: cambiar únicamente la posición de la columna **% de
+descuento** para que quede al final.
+
+### 20.1 Cambio realizado (versión `19.0.5.0.1`)
+
+- Orden visible final de columnas en la línea de compra y factura de proveedor:
+
+  ```text
+  Producto, Cantidad, Costo unitario (USD), % de ganancia, Precio de venta,
+  IVA (%), IVA (USD), Precio final, % de descuento
+  ```
+
+- En `purchase_views.xml` y `account_move_views.xml`, las columnas propias de
+  IVA y precio final se insertan junto con costo, ganancia y precio de venta
+  después de la cantidad/UdM; el campo `discount` original de Odoo queda
+  después de Precio final (y de Precio final Bs, que es opcional oculto).
+- En `purchase_order_line_tree` el campo `discount` se movió al final del bloque
+  de columnas propias.
+- No se modificó ninguna fórmula ni comportamiento: el descuento sigue
+  afectando solo el Costo unitario y manteniendo el Precio de venta.
+- `price_unit`, `tax_ids` y `price_subtotal` siguen ocultos por defecto y
+  disponibles en el filtro de columnas opcionales.
+
+### 20.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_margin_test` desde `odoo_atlas`: upgrade a
+  `19.0.5.0.1` y `--test-tags /product_custom_margin`: **63 pruebas, 0 fallos,
+  0 errores**.
+- Las pruebas de vistas compiladas validan el orden visible con `discount` al
+  final en `purchase.order` y `account.move`.
+- Ruff check, Ruff format check, XML y compileall: OK.
+- CI de GitHub se ejecuta al publicar este cambio.
+
+### 20.3 Archivos modificados
+
+- `views/purchase_views.xml`, `views/account_move_views.xml`.
+- `tests/test_purchase_margin.py`.
+- `__manifest__.py`: versión `19.0.5.0.1` y descripción.
+- `README.md` del addon, `README.md` raíz y `CAMBIOS.md`.

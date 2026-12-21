@@ -50,21 +50,19 @@
                 </group>
             </xpath>
 
-            <!-- Columnas del cálculo por producto, en el orden solicitado:
-                 Costo unitario, % ganancia, Precio venta, % descuento, IVA %, IVA USD, Precio final -->
+            <!-- Columnas del cálculo por producto; % de descuento queda al final:
+                 Costo unitario, % ganancia, Precio venta, IVA %, IVA USD, Precio final, % descuento -->
             <xpath expr="//field[@name='order_line']/list/field[@name='product_uom_id']" position="after">
                 <field name="margin_unit_cost_usd" optional="show"/>
                 <field name="margin_gain_percent" optional="show"/>
                 <field name="margin_sale_price_usd" optional="show"/>
-            </xpath>
-            <xpath expr="//field[@name='order_line']/list/field[@name='discount']" position="after">
                 <field name="margin_tax_percent" optional="show"/>
                 <field name="margin_tax_amount_usd" optional="show"/>
                 <field name="margin_final_price_usd" optional="show"/>
                 <field name="margin_final_price_bs" optional="hide"/>
             </xpath>
 
-            <!-- % de descuento visible entre Precio de venta e IVA -->
+            <!-- % de descuento visible al final de la línea -->
             <xpath expr="//field[@name='order_line']/list/field[@name='discount']" position="attributes">
                 <attribute name="optional">show</attribute>
                 <attribute name="string">% de descuento</attribute>
@@ -104,11 +102,11 @@
                 <field name="margin_unit_cost_usd" optional="show"/>
                 <field name="margin_gain_percent" optional="show"/>
                 <field name="margin_sale_price_usd" optional="show"/>
-                <field name="discount" optional="show" string="% de descuento"/>
                 <field name="margin_tax_percent" optional="show"/>
                 <field name="margin_tax_amount_usd" optional="show"/>
                 <field name="margin_final_price_usd" optional="show"/>
                 <field name="margin_final_price_bs" optional="hide"/>
+                <field name="discount" optional="show" string="% de descuento"/>
             </xpath>
             <xpath expr="//field[@name='price_unit']" position="attributes">
                 <attribute name="optional">hide</attribute>

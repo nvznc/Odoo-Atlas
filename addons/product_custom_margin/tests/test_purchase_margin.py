@@ -8,10 +8,10 @@ CUSTOM_COLUMNS = [
     "margin_unit_cost_usd",
     "margin_gain_percent",
     "margin_sale_price_usd",
-    "discount",
     "margin_tax_percent",
     "margin_tax_amount_usd",
     "margin_final_price_usd",
+    "discount",
 ]
 
 
@@ -837,7 +837,7 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
     # Columnas opcionales y orden en las vistas
     # ------------------------------------------------------------------
     def test_purchase_list_column_filtering_and_order(self):
-        """Columnas visibles en orden; Precio unitario e Importe ocultos y filtrables."""
+        """Columnas visibles en orden con descuento al final; Odoo oculto y filtrable."""
         arch = self.env["purchase.order"].get_views([(False, "form")])["views"]["form"]["arch"]
         root = etree.fromstring(arch.encode())
         line_list = root.xpath("//field[@name='order_line']")[0].find("list")
@@ -854,10 +854,10 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
             "margin_unit_cost_usd",
             "margin_gain_percent",
             "margin_sale_price_usd",
-            "discount",
             "margin_tax_percent",
             "margin_tax_amount_usd",
             "margin_final_price_usd",
+            "discount",
         ]
         visible = [
             field.get("name")
@@ -884,10 +884,10 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
             "margin_unit_cost_usd",
             "margin_gain_percent",
             "margin_sale_price_usd",
-            "discount",
             "margin_tax_percent",
             "margin_tax_amount_usd",
             "margin_final_price_usd",
+            "discount",
         ]
         visible = [
             field.get("name")

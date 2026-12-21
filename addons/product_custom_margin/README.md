@@ -9,7 +9,7 @@ editables y con recálculo automático.
 | Elemento | Valor |
 |---|---|
 | Nombre técnico | `product_custom_margin` |
-| Versión | `19.0.5.0.0` |
+| Versión | `19.0.5.0.1` |
 | Licencia | LGPL-3 |
 | Dependencias | `product`, `purchase`, `purchase_stock` |
 | Dependencias opcionales | `currency_rate_bcv`, `pos_bcv_multi_currency`, `pos_ve_fiscal` (no son necesarias para instalar) |
@@ -75,10 +75,10 @@ editables, en este orden:
 1. **Costo unitario (USD)**
 2. **% de ganancia**
 3. **Precio de venta**
-4. **% de descuento** (campo `discount` de Odoo, visible por defecto)
-5. **IVA (%)**
-6. **IVA (USD)** (monto del IVA)
-7. **Precio final**
+4. **IVA (%)**
+5. **IVA (USD)** (monto del IVA)
+6. **Precio final**
+7. **% de descuento** (campo `discount` de Odoo, visible al final)
 8. **Precio final (Bs)** (opcional, oculto por defecto)
 
 ### Comportamiento al editar
@@ -122,14 +122,14 @@ En la lista de productos de la orden de compra y de la factura de proveedor:
 * **Precio unitario** (el campo original de Odoo, `price_unit`), **Impuestos** e
   **Importe** (`price_subtotal`) quedan como columnas **opcionales ocultas por
   defecto**.
-* **% de descuento** queda visible por defecto entre **Precio de venta** e
-  **IVA (%)**.
+* **% de descuento** queda visible por defecto al final, después de **Precio
+  final**.
 * Las columnas opcionales se pueden **mostrar u ocultar** desde el icono de
   filtrado/columnas opcionales del encabezado de la tabla (el mismo que usa Odoo
   para las columnas opcionales). La selección se recuerda por usuario.
 * Por defecto se ven, en este orden: **Producto, Cantidad, Costo unitario,
-  % de ganancia, Precio de venta, % de descuento, IVA (%), IVA (USD) y
-  Precio final**. **Precio final (Bs)** está oculto y también se puede activar.
+  % de ganancia, Precio de venta, IVA (%), IVA (USD), Precio final y
+  % de descuento**. **Precio final (Bs)** está oculto y también se puede activar.
 * En la factura de proveedor se mantiene el mismo orden y filtrado. Las columnas
   de margen solo aparecen en facturas de proveedor (`in_invoice`).
 
