@@ -8,6 +8,7 @@ CUSTOM_COLUMNS = [
     "margin_unit_cost_usd",
     "margin_gain_percent",
     "margin_sale_price_usd",
+    "discount",
     "margin_tax_percent",
     "margin_tax_amount_usd",
     "margin_final_price_usd",
@@ -382,6 +383,70 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
         self.assertAlmostEqual(line.margin_tax_amount_usd, 0.69, places=2)
         self.assertAlmostEqual(line.margin_final_price_usd, 4.98, places=2)
 
+    def test_discount_only_recalculates_cost_and_adjusts_gain(self):
+        """El % de descuento solo cambia el costo; conserva el precio de venta."""
+        product, _sale_tax = self._create_taxed_product("Producto con descuento")
+        order = self._create_margin_po(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        line = order.order_line
+        line.write({"discount": 10.0})
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.5, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+        self.assertAlmostEqual(line.margin_gain_percent, 36.97, places=2)
+        self.assertAlmostEqual(line.margin_tax_amount_usd, 1.14, places=2)
+        self.assertAlmostEqual(line.margin_final_price_usd, 8.28, places=2)
+
+        line.write({"discount": 20.0})
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.0, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+        self.assertAlmostEqual(line.margin_gain_percent, 43.98, places=2)
+        self.assertAlmostEqual(line.margin_final_price_usd, 8.28, places=2)
+
+        line.write({"discount": 0.0})
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 5.0, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+        self.assertAlmostEqual(line.margin_gain_percent, 29.97, places=2)
+        self.assertAlmostEqual(line.margin_final_price_usd, 8.28, places=2)
+
+    def test_discount_only_changes_cost_in_form(self):
+        """En el formulario, editar descuento cambia el costo y no el precio de venta."""
+        product, _sale_tax = self._create_taxed_product("Producto descuento formulario")
+        with Form(self.env["purchase.order"]) as order_form:
+            order_form.partner_id = self.vendor
+            order_form.margin_binance_rate = 100.0
+            order_form.margin_bcv_rate = 100.0
+            with order_form.order_line.new() as line_form:
+                line_form.product_id = product
+                line_form.product_qty = 1.0
+                line_form.price_unit = 5.0
+                line_form.tax_ids.clear()
+                line_form.margin_gain_percent = 30.0
+                line_form.discount = 10.0
+                self.assertAlmostEqual(line_form.margin_unit_cost_usd, 4.5, places=4)
+                self.assertAlmostEqual(line_form.margin_sale_price_usd, 7.14, places=2)
+                self.assertAlmostEqual(line_form.margin_gain_percent, 36.97, places=2)
+                self.assertAlmostEqual(line_form.margin_tax_amount_usd, 1.14, places=2)
+                self.assertAlmostEqual(line_form.margin_final_price_usd, 8.28, places=2)
+                # Editar el precio de venta posteriormente sí ajusta la ganancia.
+                line_form.margin_sale_price_usd = 8.0
+                self.assertAlmostEqual(line_form.margin_gain_percent, 43.75, places=2)
+                self.assertAlmostEqual(line_form.margin_tax_amount_usd, 1.28, places=2)
+                self.assertAlmostEqual(line_form.margin_final_price_usd, 9.28, places=2)
+            order = order_form.save()
+        line = order.order_line
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.5, places=4)
+        self.assertAlmostEqual(line.discount, 10.0, places=2)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 8.0, places=2)
+        self.assertAlmostEqual(line.margin_gain_percent, 43.75, places=2)
+        self.assertAlmostEqual(line.margin_final_price_usd, 9.28, places=2)
+
     def test_header_rate_change_recalculates_lines(self):
         """Cambiar la tasa Binance en la cabecera recalcula las líneas por ORM."""
         product, _sale_tax = self._create_taxed_product()
@@ -710,6 +775,30 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
         self.assertAlmostEqual(product.standard_price, 6.0, places=4)
         self.assertAlmostEqual(product.list_price, 8.57, places=2)
 
+    def test_bill_discount_only_changes_cost_and_keeps_sale(self):
+        """En factura, el descuento solo afecta el costo; el precio de venta queda."""
+        product, _sale_tax = self._create_taxed_product("Producto factura descuento")
+        bill = self._create_direct_bill(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        line = bill.invoice_line_ids
+        line.write({"discount": 10.0})
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.5, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+        self.assertAlmostEqual(line.margin_gain_percent, 36.97, places=2)
+        self.assertAlmostEqual(line.margin_tax_amount_usd, 1.14, places=2)
+        self.assertAlmostEqual(line.margin_final_price_usd, 8.28, places=2)
+        bill.action_post()
+        product.invalidate_recordset()
+        self.assertAlmostEqual(product.standard_price, 4.5, places=4)
+        self.assertAlmostEqual(product.list_price, 7.14, places=2)
+
     def test_bill_header_rate_change_recalculates_orm(self):
         """Cambiar una tasa en la cabecera por ORM recalcula la línea."""
         bill = self._create_direct_bill(
@@ -748,35 +837,64 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
     # Columnas opcionales y orden en las vistas
     # ------------------------------------------------------------------
     def test_purchase_list_column_filtering_and_order(self):
-        """Precio unitario e Importe son opcionales; columnas propias en orden."""
+        """Columnas visibles en orden; Precio unitario e Importe ocultos y filtrables."""
         arch = self.env["purchase.order"].get_views([(False, "form")])["views"]["form"]["arch"]
         root = etree.fromstring(arch.encode())
         line_list = root.xpath("//field[@name='order_line']")[0].find("list")
-        fields_by_name = {field.get("name"): field for field in line_list.findall("field")}
-        self.assertEqual(fields_by_name["price_unit"].get("optional"), "hide")
-        self.assertEqual(fields_by_name["price_subtotal"].get("optional"), "hide")
+        list_fields = line_list.findall("field")
+        fields_by_name = {field.get("name"): field for field in list_fields}
+        for hidden_name in ("price_unit", "price_subtotal", "tax_ids"):
+            self.assertEqual(fields_by_name[hidden_name].get("optional"), "hide")
         for name in CUSTOM_COLUMNS:
             self.assertEqual(fields_by_name[name].get("optional"), "show")
-        order = [field.get("name") for field in line_list.findall("field")]
-        indexes = [order.index(name) for name in CUSTOM_COLUMNS]
-        self.assertEqual(indexes, sorted(indexes))
-        self.assertLess(order.index("product_qty"), order.index("margin_unit_cost_usd"))
-        self.assertGreater(order.index("price_unit"), order.index("margin_final_price_usd"))
+        self.assertEqual(fields_by_name["discount"].get("string"), "% de descuento")
+        expected_visible = [
+            "product_id",
+            "product_qty",
+            "margin_unit_cost_usd",
+            "margin_gain_percent",
+            "margin_sale_price_usd",
+            "discount",
+            "margin_tax_percent",
+            "margin_tax_amount_usd",
+            "margin_final_price_usd",
+        ]
+        visible = [
+            field.get("name")
+            for field in list_fields
+            if field.get("name") in expected_visible and field.get("optional") != "hide"
+        ]
+        self.assertEqual(visible, expected_visible)
 
     def test_account_move_list_column_filtering_and_order(self):
-        """En facturas, precio unitario e Importe quedan opcionales y ocultos."""
+        """En facturas, columnas visibles en el mismo orden y columnas Odoo filtrables."""
         arch = self.env["account.move"].get_views([(False, "form")])["views"]["form"]["arch"]
         root = etree.fromstring(arch.encode())
         line_list = root.xpath("//field[@name='invoice_line_ids']")[0].find("list")
-        fields_by_name = {field.get("name"): field for field in line_list.findall("field")}
-        self.assertEqual(fields_by_name["price_unit"].get("optional"), "hide")
-        self.assertEqual(fields_by_name["price_subtotal"].get("optional"), "hide")
+        list_fields = line_list.findall("field")
+        fields_by_name = {field.get("name"): field for field in list_fields}
+        for hidden_name in ("price_unit", "price_subtotal", "tax_ids"):
+            self.assertEqual(fields_by_name[hidden_name].get("optional"), "hide")
         for name in CUSTOM_COLUMNS:
             self.assertEqual(fields_by_name[name].get("optional"), "show")
-        order = [field.get("name") for field in line_list.findall("field")]
-        indexes = [order.index(name) for name in CUSTOM_COLUMNS]
-        self.assertEqual(indexes, sorted(indexes))
-        self.assertGreater(order.index("price_unit"), order.index("margin_final_price_usd"))
+        self.assertEqual(fields_by_name["discount"].get("string"), "% de descuento")
+        expected_visible = [
+            "product_id",
+            "quantity",
+            "margin_unit_cost_usd",
+            "margin_gain_percent",
+            "margin_sale_price_usd",
+            "discount",
+            "margin_tax_percent",
+            "margin_tax_amount_usd",
+            "margin_final_price_usd",
+        ]
+        visible = [
+            field.get("name")
+            for field in list_fields
+            if field.get("name") in expected_visible and field.get("optional") != "hide"
+        ]
+        self.assertEqual(visible, expected_visible)
 
     # ------------------------------------------------------------------
     # Reversión controlada al pasar a borrador / cancelar

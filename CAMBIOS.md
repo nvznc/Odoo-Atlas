@@ -1559,3 +1559,76 @@ pueden ocultar/mostrar columnas de Odoo con el filtrado de campos.
 - `tests/test_purchase_margin.py`: suite reescrita para el cálculo por línea.
 - `__manifest__.py`: versión `19.0.4.0.0` y descripción.
 - `README.md` del addon, `README.md` raíz, `CAMBIOS.md`.
+
+---
+
+## 19. Orden de columnas y descuento solo sobre el costo unitario (2026-12-21)
+
+Ajuste solicitado sobre la línea de compra/factura:
+
+- Orden visible de columnas: **Producto, Cantidad, Costo unitario (USD),
+  % de ganancia, Precio de venta, % de descuento, IVA (%), IVA (USD), Precio
+  final**.
+- El **% de descuento** de compras solo debe afectar el **Costo unitario**, no el
+  **Precio de venta**.
+
+### 19.1 Cambios funcionales (versión `19.0.5.0.0`)
+
+- **Orden de columnas**:
+  - En `purchase.order` (lista embebida de `order_line`) se insertan Costo
+    unitario, % de ganancia y Precio de venta después de la cantidad/UdM; el
+    campo `discount` de Odoo queda visible con etiqueta `% de descuento` entre
+    Precio de venta e IVA; después de `discount` se insertan IVA (%), IVA (USD),
+    Precio final y Precio final (Bs) opcional oculto.
+  - En `account.move` (`invoice_line_ids`) se aplica el mismo orden visible.
+  - `price_unit`, `tax_ids` y `price_subtotal` siguen con `optional="hide"`
+    (ocultos por defecto y disponibles en el filtro de columnas opcionales).
+  - La lista independiente `purchase_order_line_tree` también muestra
+    Costo unitario, % de ganancia, Precio de venta, % de descuento, IVA (%),
+    IVA (USD), Precio final y Precio final (Bs).
+- **Descuento solo al costo unitario**:
+  - Nuevo onchange específico de `discount` en `purchase.order.line` y
+    `account.move.line`: actualiza `margin_unit_cost_usd` con
+    `precio_unitario × (1 − descuento / 100)` y luego ejecuta
+    `_margin_recalc_from_sale()`; el Precio de venta, IVA y Precio final se
+    conservan y el % de ganancia se ajusta automáticamente.
+  - Si el descuento llega como efecto del onchange de producto/precio, se
+    recalcula el precio desde la ganancia (no se conserva un precio previo).
+  - Por ORM (`write({'discount': ...})`), `_margin_after_write` detecta
+    `discount_only` y aplica el mismo criterio: recalcula costo y conserva el
+    precio de venta, ajustando la ganancia.
+  - Si se crea la línea con descuento antes de fijar precio de venta, el costo
+    sugerido nace con el descuento y el precio de venta se calcula con la
+    ganancia indicada.
+  - Si se edita el **Precio de venta** o el **Precio final**, la ganancia se
+    sigue recalculando como antes.
+- **Ejemplo validado**: costo 5,00 USD, precio de venta 7,14 USD, IVA 16 %,
+  ganancia 30 %; al aplicar 10 % de descuento: costo 4,50 USD, precio de venta
+  7,14 USD, IVA 1,14 USD, precio final 8,28 USD, ganancia 36,97 %. Con 20 % de
+  descuento: costo 4,00 USD, precio de venta 7,14 USD, ganancia 43,98 %.
+
+### 19.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_margin_test` desde `odoo_atlas`: upgrade a
+  `19.0.5.0.0` y `--test-tags /product_custom_margin`: **63 pruebas, 0 fallos,
+  0 errores** (`24` de margen de producto + `39` de compras/facturas).
+- Nuevas pruebas: descuento por ORM en orden (10 %, 20 %, 0 %), descuento en
+  formulario de orden, descuento en factura con actualización de producto,
+  orden visible de columnas y atributos `optional` en vistas compiladas de
+  compras y facturas (incluyendo `discount` visible entre Precio de venta e
+  IVA).
+- Ruff check, Ruff format check, XML y compileall: OK.
+- CI de GitHub se ejecuta al publicar este cambio.
+
+### 19.3 Archivos modificados
+
+- `models/margin_mixin.py`: recálculo `discount_only` en `_margin_after_write` y
+  `_margin_recalc_after_write`.
+- `models/purchase_order_line.py` y `models/account_move_line.py`: onchange
+  separado de `discount`.
+- `views/purchase_views.xml` y `views/account_move_views.xml`: reordenamiento de
+  columnas, `% de descuento` visible y columnas IVA/precio final después de
+  descuento.
+- `__manifest__.py`: versión `19.0.5.0.0` y descripción.
+- `tests/test_purchase_margin.py`: pruebas de descuento y de orden de columnas.
+- `README.md` del addon, `README.md` raíz y `CAMBIOS.md`.

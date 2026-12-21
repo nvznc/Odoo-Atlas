@@ -69,6 +69,8 @@
                     optional="show"
                     column_invisible="parent.move_type != 'in_invoice'"
                 />
+            </xpath>
+            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='discount']" position="after">
                 <field
                     name="margin_tax_percent"
                     optional="show"
@@ -91,11 +93,14 @@
                 />
             </xpath>
 
+            <!-- % de descuento visible entre Precio de venta e IVA -->
+            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='discount']" position="attributes">
+                <attribute name="optional">show</attribute>
+                <attribute name="string">% de descuento</attribute>
+            </xpath>
+
             <!-- Precio unitario e Importe ocultos por defecto, disponibles en el filtro de campos -->
             <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='price_unit']" position="attributes">
-                <attribute name="optional">hide</attribute>
-            </xpath>
-            <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='discount']" position="attributes">
                 <attribute name="optional">hide</attribute>
             </xpath>
             <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='tax_ids']" position="attributes">

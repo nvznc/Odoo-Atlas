@@ -97,13 +97,30 @@ class AccountMoveLine(models.Model):
             line.margin_tax_percent = line._get_margin_default_tax_percent()
             line._margin_recalc_from_gain()
 
-    @api.onchange("price_unit", "discount", "tax_ids", "product_uom_id", "currency_id")
+    @api.onchange("price_unit", "tax_ids", "product_uom_id", "currency_id")
     def _onchange_margin_move_inputs(self):
         """Al cambiar datos de la línea recalcula el costo sugerido y el precio."""
         for line in self:
             line.margin_onchange_guard = "1"
             line.margin_unit_cost_usd = line._get_margin_default_cost_usd()
             line._margin_recalc_from_gain()
+
+    @api.onchange("discount")
+    def _onchange_margin_discount(self):
+        """El % de descuento solo cambia el costo; conserva el precio de venta."""
+        for line in self:
+            if line.margin_onchange_guard:
+                # El descuento llegó como efecto de otro onchange (producto/precio):
+                # se recalcula el precio desde la ganancia, no se conserva uno previo.
+                line.margin_unit_cost_usd = line._get_margin_default_cost_usd()
+                line._margin_recalc_from_gain()
+                continue
+            line.margin_onchange_guard = "1"
+            line.margin_unit_cost_usd = line._get_margin_default_cost_usd()
+            if line.margin_sale_price_usd:
+                line._margin_recalc_from_sale()
+            else:
+                line._margin_recalc_from_gain()
 
     @api.onchange("margin_unit_cost_usd")
     def _onchange_margin_cost(self):

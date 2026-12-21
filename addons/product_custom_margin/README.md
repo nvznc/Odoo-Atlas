@@ -9,7 +9,7 @@ editables y con recálculo automático.
 | Elemento | Valor |
 |---|---|
 | Nombre técnico | `product_custom_margin` |
-| Versión | `19.0.4.0.0` |
+| Versión | `19.0.5.0.0` |
 | Licencia | LGPL-3 |
 | Dependencias | `product`, `purchase`, `purchase_stock` |
 | Dependencias opcionales | `currency_rate_bcv`, `pos_bcv_multi_currency`, `pos_ve_fiscal` (no son necesarias para instalar) |
@@ -75,10 +75,11 @@ editables, en este orden:
 1. **Costo unitario (USD)**
 2. **% de ganancia**
 3. **Precio de venta**
-4. **IVA (%)**
-5. **IVA (USD)** (monto del IVA)
-6. **Precio final**
-7. **Precio final (Bs)** (opcional, oculto por defecto)
+4. **% de descuento** (campo `discount` de Odoo, visible por defecto)
+5. **IVA (%)**
+6. **IVA (USD)** (monto del IVA)
+7. **Precio final**
+8. **Precio final (Bs)** (opcional, oculto por defecto)
 
 ### Comportamiento al editar
 
@@ -87,9 +88,19 @@ editables, en este orden:
 | **Costo unitario** | Mantiene el % de ganancia; recalcula precio de venta, IVA y precio final |
 | **% de ganancia** | Recalcula precio de venta, IVA y precio final |
 | **Precio de venta** | Recalcula % de ganancia, IVA y precio final |
+| **% de descuento** | Solo recalcula el **Costo unitario** (`precio de compra × (1 − descuento / 100)`); mantiene el **Precio de venta**, el IVA y el Precio final, y ajusta automáticamente el **% de ganancia** |
 | **IVA (%)** | Mantiene precio de venta y ganancia; recalcula monto de IVA y precio final |
 | **IVA (USD)** | Mantiene precio de venta y ganancia; recalcula % de IVA y precio final |
 | **Precio final** | Mantiene el % de IVA; recalcula precio de venta = Precio final / (1 + IVA % / 100), monto de IVA y **% de ganancia** |
+
+Regla de descuento en compras (Venezuela): el **% de descuento** solo reduce el
+**Costo unitario**; no reduce ni recalcula el **Precio de venta**. Ejemplo con
+costo 5,00 USD, precio de venta 7,14 USD, IVA 16 % y ganancia 30 %: al aplicar
+10 % de descuento el costo pasa a 4,50 USD, el precio de venta sigue en 7,14 USD,
+el IVA sigue en 1,14 USD, el precio final sigue en 8,28 USD y la ganancia sube a
+36,97 %. Si el descuento se captura al crear la línea (antes de fijar un precio
+de venta), el costo sugerido ya nace con el descuento y el precio de venta se
+calcula con la ganancia indicada.
 
 * Al agregar un producto, el **Costo unitario** se propone desde el precio de
   compra con descuento, sin impuestos y en USD; el **% de ganancia** se propone
@@ -108,15 +119,17 @@ editables, en este orden:
 
 En la lista de productos de la orden de compra y de la factura de proveedor:
 
-* **Precio unitario** (el campo original de Odoo, `price_unit`), **Impuestos**,
-  **Descuento** e **Importe** (`price_subtotal`) quedan como columnas
-  **opcionales ocultas por defecto**.
-* Se pueden **mostrar u ocultar** desde el icono de filtrado/columnas opcionales
-  del encabezado de la tabla (el mismo que usa Odoo para las columnas
-  opcionales). La selección se recuerda por usuario.
-* Por defecto se ven, después de Producto y Cantidad: **Costo unitario**,
-  **% de ganancia**, **Precio de venta**, **IVA (%)**, **IVA (USD)** y
-  **Precio final**. **Precio final (Bs)** está oculto y también se puede activar.
+* **Precio unitario** (el campo original de Odoo, `price_unit`), **Impuestos** e
+  **Importe** (`price_subtotal`) quedan como columnas **opcionales ocultas por
+  defecto**.
+* **% de descuento** queda visible por defecto entre **Precio de venta** e
+  **IVA (%)**.
+* Las columnas opcionales se pueden **mostrar u ocultar** desde el icono de
+  filtrado/columnas opcionales del encabezado de la tabla (el mismo que usa Odoo
+  para las columnas opcionales). La selección se recuerda por usuario.
+* Por defecto se ven, en este orden: **Producto, Cantidad, Costo unitario,
+  % de ganancia, Precio de venta, % de descuento, IVA (%), IVA (USD) y
+  Precio final**. **Precio final (Bs)** está oculto y también se puede activar.
 * En la factura de proveedor se mantiene el mismo orden y filtrado. Las columnas
   de margen solo aparecen en facturas de proveedor (`in_invoice`).
 
@@ -330,7 +343,7 @@ cuando exista una tasa VEF/VES cargada.
 
 ## 10. Pruebas
 
-Suite del addon: **60 pruebas** (`24` de margen de producto + `36` de compras y
+Suite del addon: **63 pruebas** (`24` de margen de producto + `39` de compras y
 facturas). Se ejecutan sobre una base temporal, nunca sobre `odoo_atlas` en uso:
 
 ```powershell
@@ -343,16 +356,18 @@ facturas). Se ejecutan sobre una base temporal, nunca sobre `odoo_atlas` en uso:
   --no-http --stop-after-init --log-level=test
 ```
 
-Resultado esperado: `0 failed, 0 error(s) of 60 tests`.
+Resultado esperado: `0 failed, 0 error(s) of 63 tests`.
 
 Cobertura: fórmula y redondeo por línea, desglose IVA/precio final, ganancia
-independiente por producto, edición de costo/ganancia/precio de venta/IVA %/
-monto IVA/precio final con recálculo automático, edición vía formulario,
-columnas opcionales y orden en compras y facturas, cambio de tasas en cabecera,
-conversión de UdM, promedio ponderado de líneas duplicadas, aplicación manual y
-automática en orden y factura, herencia orden → factura, IVA de compra incluido,
-impuesto de venta incluido previo convertido a excluido, tasa BCV por defecto,
-validaciones, reversión controlada y regresión del margen de producto.
+independiente por producto, edición de costo/ganancia/precio de venta/
+% descuento/IVA %/monto IVA/precio final con recálculo automático, descuento
+que solo afecta el costo unitario manteniendo el precio de venta (por ORM y
+formulario), edición vía formulario, columnas opcionales y orden visible en
+compras y facturas, cambio de tasas en cabecera, conversión de UdM, promedio
+ponderado de líneas duplicadas, aplicación manual y automática en orden y
+factura, herencia orden → factura, IVA de compra incluido, impuesto de venta
+incluido previo convertido a excluido, tasa BCV por defecto, validaciones,
+reversión controlada y regresión del margen de producto.
 
 ## 11. Limitaciones y decisiones
 

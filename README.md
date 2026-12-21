@@ -28,5 +28,5 @@ Repositorio del proyecto Odoo Atlas.
   de compras/facturas (costo unitario, % de ganancia, precio de venta, IVA y
   precio final, todos editables); actualiza costo en Inventario, precio de venta
   sin IVA e IVA excluido en Producto para el POS. Ver el
-  [README del addon](addons/product_custom_margin/README.md) y la sección 18 de
-  [CAMBIOS.md](CAMBIOS.md#18-cálculo-por-línea-campos-editables-y-filtrado-de-columnas-2026-12-19).
+  [README del addon](addons/product_custom_margin/README.md) y la sección 19 de
+  [CAMBIOS.md](CAMBIOS.md#19-orden-de-columnas-y-descuento-solo-sobre-el-costo-unitario-2026-12-21).

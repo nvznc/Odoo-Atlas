@@ -538,11 +538,15 @@ class ProductCustomMarginLineMixin(models.AbstractModel):
         if not (explicit & price_fields):
             self.margin_gain_percent = self._get_margin_default_gain_percent()
 
-    def _margin_recalc_after_write(self, explicit, has_trigger):
-        """Aplica el recálculo que corresponde a los campos escritos por ORM."""
-        base_changed = has_trigger or bool(
-            explicit & {"margin_unit_cost_usd", "margin_gain_percent"}
-        )
+    def _margin_recalc_after_write(self, explicit, has_trigger, discount_only=False):
+        """Aplica el recálculo que corresponde a los campos escritos por ORM.
+
+        Si solo cambia el descuento de compra, se recalcula el costo y se
+        conserva el precio de venta; la ganancia se ajusta automáticamente con
+        ``_margin_recalc_from_sale``.
+        """
+        margin_base_explicit = bool(explicit & {"margin_unit_cost_usd", "margin_gain_percent"})
+        base_changed = margin_base_explicit or (has_trigger and not discount_only)
         price_explicit = bool(explicit & {"margin_sale_price_usd", "margin_final_price_usd"})
         if base_changed and not price_explicit:
             self._margin_recalc_from_gain()
@@ -552,6 +556,8 @@ class ProductCustomMarginLineMixin(models.AbstractModel):
         if "margin_sale_price_usd" in explicit:
             self._margin_recalc_from_sale()
             return
+        if discount_only and not margin_base_explicit and not price_explicit:
+            self._margin_recalc_from_sale()
         if "margin_tax_amount_usd" in explicit:
             self._margin_recalc_from_tax_amount()
         elif "margin_tax_percent" in explicit:
@@ -560,16 +566,22 @@ class ProductCustomMarginLineMixin(models.AbstractModel):
     def _margin_after_write(self, vals, trigger_fields, product_changed):
         """Recalcula una línea existente tras cambiar precio, producto o márgenes."""
         explicit = MARGIN_LINE_FIELDS & set(vals)
-        has_trigger = bool(trigger_fields & set(vals))
+        changed_fields = set(vals)
+        has_trigger = bool(trigger_fields & changed_fields)
         if not explicit and not has_trigger:
             return
         if MARGIN_LINE_FIELDS.issubset(vals):
             # El formulario envía el conjunto completo ya coherente tras el onchange.
             return
+        discount_only = (
+            "discount" in changed_fields
+            and not ((trigger_fields - {"discount"}) & changed_fields)
+            and not product_changed
+        )
         lines = self.with_context(**self._margin_get_sync_context())
         for line in lines:
             line._margin_apply_write_defaults(vals, explicit, has_trigger, product_changed)
-            line._margin_recalc_after_write(explicit, has_trigger)
+            line._margin_recalc_after_write(explicit, has_trigger, discount_only=discount_only)
 
     # ------------------------------------------------------------------
     # Validaciones
