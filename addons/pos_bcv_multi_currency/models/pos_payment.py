@@ -43,12 +43,12 @@ class PosPayment(models.Model):
         client_rate: float,
     ) -> float:
         """Resolve the effective payment rate preserving the legacy rules."""
-        is_ves = bool(order and currency == order.bcv_currency_id)
+        is_vef = bool(order and currency == order.bcv_currency_id)
         rate = client_rate
-        if is_ves and order.bcv_rate:
+        if is_vef and order.bcv_rate:
             rate = order.bcv_rate
         if not rate and order:
-            rate = order.bcv_rate if is_ves else (order.currency_rate or 1.0)
+            rate = order.bcv_rate if is_vef else (order.currency_rate or 1.0)
         return rate or 1.0
 
     def _normalize_payment_amounts(

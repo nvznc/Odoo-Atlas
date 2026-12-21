@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="res_company_view_form_ve_fiscal" model="ir.ui.view">
+        <field name="name">res.company.form.ve.fiscal</field>
+        <field name="model">res.company</field>
+        <field name="inherit_id" ref="base.view_company_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//notebook" position="inside">
+                <page string="POS Venezuela" name="ve_fiscal" groups="base.group_system">
+                    <group>
+                        <group string="Documentos POS">
+                            <field name="ve_fiscal_enabled"/>
+                            <field name="ve_fiscal_allow_thermal_ticket"
+                                   invisible="not ve_fiscal_enabled"/>
+                        </group>
+                        <group string="Identificación fiscal">
+                            <field name="vat" readonly="1"/>
+                            <field name="street" readonly="1"/>
+                            <field name="city" readonly="1"/>
+                        </group>
+                    </group>
+                    <div class="text-muted">
+                        El ticket Xprinter es no fiscal y no sustituye un documento
+                        fiscal cuando este sea legalmente requerido. Las tasas,
+                        los flags y el puerto COM deben coincidir con la impresora.
+                    </div>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>
+

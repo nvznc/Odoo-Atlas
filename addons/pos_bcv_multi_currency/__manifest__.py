@@ -3,7 +3,7 @@
     "version": "19.0.1.0.4",
     "summary": "Cobro en bolívares con tasa BCV en el punto de venta",
     "description": """
-Agrega soporte para cobrar en bolívares (VES) en el POS usando la tasa
+Agrega soporte para cobrar en bolívares (VEF) en el POS usando la tasa
 oficial del BCV, manteniendo los pedidos y la contabilidad en USD.
 
 Incluye tasa congelada por pedido, pagos en moneda extranjera y una caja

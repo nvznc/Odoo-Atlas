@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="rule_pos_fiscal_device_company" model="ir.rule">
+        <field name="name">Impresoras fiscales por compañía</field>
+        <field name="model_id" ref="model_pos_fiscal_device"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+        <field name="groups" eval="[(4, ref('point_of_sale.group_pos_user'))]"/>
+    </record>
+    <record id="rule_pos_fiscal_tax_map_company" model="ir.rule">
+        <field name="name">Mapeos fiscales por compañía</field>
+        <field name="model_id" ref="model_pos_fiscal_tax_map"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+        <field name="groups" eval="[(4, ref('point_of_sale.group_pos_user'))]"/>
+    </record>
+    <record id="rule_pos_fiscal_job_company" model="ir.rule">
+        <field name="name">Trabajos fiscales por compañía</field>
+        <field name="model_id" ref="model_pos_fiscal_job"/>
+        <field name="domain_force">[('company_id', 'in', company_ids)]</field>
+        <field name="groups" eval="[(4, ref('point_of_sale.group_pos_user'))]"/>
+    </record>
+</odoo>
+

@@ -847,7 +847,7 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
             self.assertEqual(fields_by_name[hidden_name].get("optional"), "hide")
         for name in CUSTOM_COLUMNS:
             self.assertEqual(fields_by_name[name].get("optional"), "show")
-        self.assertEqual(fields_by_name["discount"].get("string"), "% de descuento")
+        self.assertEqual(fields_by_name["discount"].get("string"), "% desc. línea")
         expected_visible = [
             "product_id",
             "product_qty",
@@ -877,7 +877,7 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
             self.assertEqual(fields_by_name[hidden_name].get("optional"), "hide")
         for name in CUSTOM_COLUMNS:
             self.assertEqual(fields_by_name[name].get("optional"), "show")
-        self.assertEqual(fields_by_name["discount"].get("string"), "% de descuento")
+        self.assertEqual(fields_by_name["discount"].get("string"), "% desc. línea")
         expected_visible = [
             "product_id",
             "quantity",
@@ -1130,3 +1130,444 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
             order.order_line.write({"margin_tax_percent": -1.0})
         with self.assertRaises(ValidationError):
             order.order_line.write({"margin_final_price_usd": -5.0})
+
+    # ------------------------------------------------------------------
+    # Descuento global de compra
+    # ------------------------------------------------------------------
+    def test_global_discount_percentage_on_purchase_order(self):
+        """El porcentaje global baja base, IVA y costo, conserva la venta y ajusta ganancia."""
+        product, _sale_tax = self._create_taxed_product("Producto global porcentaje")
+        order = self._create_margin_po(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        self.assertFalse(order.margin_global_discount_is_pending)
+        order.write(
+            {
+                "margin_global_discount_type": "percent",
+                "margin_global_discount_value": 10.0,
+                "margin_global_discount_reason": "Volumen",
+            }
+        )
+        self.assertTrue(order.margin_global_discount_is_pending)
+        self.assertAlmostEqual(order.margin_global_discount_amount, 0.5, places=2)
+        result = order.action_apply_global_discount()
+        self.assertEqual(result["tag"], "display_notification")
+        line = order.order_line
+        self.assertAlmostEqual(line.discount, 10.0, places=2)
+        self.assertAlmostEqual(line.margin_global_discount_original, 0.0, places=2)
+        self.assertAlmostEqual(line.margin_global_discount_applied_percent, 10.0, places=2)
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.5, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+        self.assertAlmostEqual(line.margin_gain_percent, 36.97, places=2)
+        self.assertAlmostEqual(line.margin_tax_amount_usd, 1.14, places=2)
+        self.assertAlmostEqual(line.margin_final_price_usd, 8.28, places=2)
+        self.assertAlmostEqual(line.price_subtotal, 4.5, places=2)
+        self.assertAlmostEqual(order.amount_untaxed, 4.5, places=2)
+        self.assertAlmostEqual(order.amount_total, 4.5, places=2)
+        self.assertEqual(order.margin_global_discount_applied_type, "percent")
+        self.assertAlmostEqual(order.margin_global_discount_applied_value, 10.0, places=2)
+        self.assertFalse(order.margin_global_discount_is_pending)
+
+    def test_global_discount_combines_idempotent_and_remove(self):
+        """Combina de forma multiplicativa, no acumula al reaplicar y restaura al quitar."""
+        product, _sale_tax = self._create_taxed_product("Producto global combinado")
+        order = self._create_margin_po(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        line = order.order_line
+        line.write({"discount": 10.0})
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+        order.write(
+            {"margin_global_discount_type": "percent", "margin_global_discount_value": 10.0}
+        )
+        order.action_apply_global_discount()
+        self.assertAlmostEqual(line.discount, 19.0, places=2)
+        self.assertAlmostEqual(line.margin_global_discount_original, 10.0, places=2)
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.05, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+        self.assertAlmostEqual(line.margin_gain_percent, 43.28, places=2)
+
+        # Reaplicar el mismo porcentaje es idempotente (no compone 27,10 %).
+        order.action_apply_global_discount()
+        self.assertAlmostEqual(line.discount, 19.0, places=2)
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.05, places=4)
+
+        # Cambiar el global recalcula desde el descuento original de línea.
+        order.write({"margin_global_discount_value": 15.0})
+        self.assertTrue(order.margin_global_discount_is_pending)
+        order.action_apply_global_discount()
+        self.assertAlmostEqual(line.discount, 23.5, places=2)
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 3.825, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+        self.assertAlmostEqual(line.margin_gain_percent, 46.43, places=2)
+
+        order.action_remove_global_discount()
+        self.assertAlmostEqual(line.discount, 10.0, places=2)
+        self.assertAlmostEqual(line.margin_global_discount_applied_percent, 0.0, places=2)
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.5, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+        self.assertAlmostEqual(line.margin_gain_percent, 36.97, places=2)
+        self.assertAlmostEqual(order.margin_global_discount_value, 0.0, places=2)
+        self.assertFalse(order.margin_global_discount_applied_value)
+        self.assertFalse(order.margin_global_discount_is_pending)
+
+    def test_global_discount_fixed_amount_distributes_and_rounds(self):
+        """El monto fijo se reparte proporcional al neto con residuo determinista."""
+        order = self._create_margin_po(
+            binance=100.0,
+            bcv=100.0,
+            margin=0.0,
+            lines=[
+                {
+                    "product_id": self.margin_product.id,
+                    "product_qty": 10.0,
+                    "price_unit": 10.0,
+                    "discount": 0.0,
+                    "tax_ids": [Command.clear()],
+                },
+                {
+                    "product_id": self.margin_product.id,
+                    "product_qty": 10.0,
+                    "price_unit": 20.0,
+                    "discount": 0.0,
+                    "tax_ids": [Command.clear()],
+                },
+            ],
+        )
+        order.write({"margin_global_discount_type": "amount", "margin_global_discount_value": 40.0})
+        self.assertAlmostEqual(order.margin_global_discount_amount, 40.0, places=2)
+        order.action_apply_global_discount()
+        line_a, line_b = order.order_line
+        self.assertAlmostEqual(line_a.discount, 13.33, places=2)
+        self.assertIn(round(line_b.discount, 2), (13.33, 13.34))
+        self.assertAlmostEqual(line_a.margin_global_discount_original, 0.0, places=2)
+        self.assertAlmostEqual(line_b.margin_global_discount_original, 0.0, places=2)
+        total_discount = (line_a.price_unit * line_a.product_qty * line_a.discount / 100.0) + (
+            line_b.price_unit * line_b.product_qty * line_b.discount / 100.0
+        )
+        self.assertAlmostEqual(total_discount, 40.0, delta=0.02)
+        self.assertAlmostEqual(order.amount_untaxed, 260.0, delta=0.02)
+        self.assertEqual(order.margin_global_discount_applied_type, "amount")
+
+    def test_global_discount_on_purchase_form_confirm_and_supplierinfo(self):
+        """Confirmar exige aplicar el global y no guarda el descuento combinado en el proveedor."""
+        product, _sale_tax = self._create_taxed_product("Producto global proveedor")
+        with Form(self.env["purchase.order"]) as order_form:
+            order_form.partner_id = self.vendor
+            order_form.margin_binance_rate = 100.0
+            order_form.margin_bcv_rate = 100.0
+            with order_form.order_line.new() as line_form:
+                line_form.product_id = product
+                line_form.product_qty = 1.0
+                line_form.price_unit = 5.0
+                line_form.tax_ids.clear()
+                line_form.margin_gain_percent = 30.0
+                line_form.discount = 5.0
+            order_form.margin_global_discount_type = "percent"
+            order_form.margin_global_discount_value = 10.0
+            order_form.margin_global_discount_reason = "Negociación"
+            self.assertTrue(order_form.margin_global_discount_is_pending)
+            order = order_form.save()
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            order.button_confirm()
+        self.assertNotEqual(order.state, "purchase")
+        order.action_apply_global_discount()
+        line = order.order_line
+        self.assertAlmostEqual(line.discount, 14.5, places=2)
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 5.0 * 0.855, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+        self.assertAlmostEqual(line.margin_gain_percent, 40.13, places=2)
+        order.button_confirm()
+        self.assertEqual(order.state, "purchase")
+        product.invalidate_recordset()
+        self.assertAlmostEqual(product.standard_price, 4.275, places=4)
+        self.assertAlmostEqual(product.list_price, 7.14, places=2)
+        sellers = product.seller_ids.filtered(lambda seller: seller.partner_id == self.vendor)
+        self.assertTrue(sellers)
+        self.assertAlmostEqual(sellers[0].discount, 5.0, places=2)
+
+    def test_global_discount_on_bill_with_purchase_tax_reduces_iva(self):
+        """En factura el descuento global reduce base e IVA de compra antes de impuestos."""
+        base_tax = self.company.account_purchase_tax_id
+        if not base_tax:
+            self.skipTest("La compañía de prueba no tiene impuesto de compra")
+        tax = base_tax.copy(
+            {
+                "name": "IVA compra 16% prueba (descuento global)",
+                "amount": 16.0,
+                "amount_type": "percent",
+                "type_tax_use": "purchase",
+                "price_include_override": "tax_excluded",
+                "company_id": self.company.id,
+            }
+        )
+        bill = self._create_direct_bill(
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+            taxes=tax,
+        )
+        self.assertAlmostEqual(bill.amount_untaxed, 5.0, places=2)
+        self.assertAlmostEqual(bill.amount_tax, 0.8, places=2)
+        bill.write({"margin_global_discount_type": "percent", "margin_global_discount_value": 10.0})
+        bill.action_apply_global_discount()
+        line = bill.invoice_line_ids
+        self.assertAlmostEqual(line.discount, 10.0, places=2)
+        self.assertAlmostEqual(line.price_subtotal, 4.5, places=2)
+        self.assertAlmostEqual(bill.amount_untaxed, 4.5, places=2)
+        self.assertAlmostEqual(bill.amount_tax, 0.72, places=2)
+        self.assertAlmostEqual(bill.amount_total, 5.22, places=2)
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.5, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+
+    def test_global_discount_on_bill_post_pending_and_log_audit(self):
+        """Validar exige aplicar el global y el historial registra usuario, tasas y motivo."""
+        product, _sale_tax = self._create_taxed_product("Producto global factura")
+        bill = self._create_direct_bill(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        bill.write(
+            {
+                "margin_global_discount_type": "percent",
+                "margin_global_discount_value": 10.0,
+                "margin_global_discount_reason": "Pronto pago comercial",
+            }
+        )
+        with self.assertRaises(UserError), self.env.cr.savepoint():
+            bill.action_post()
+        self.assertEqual(bill.state, "draft")
+        bill.action_apply_global_discount()
+        line = bill.invoice_line_ids
+        self.assertAlmostEqual(line.discount, 10.0, places=2)
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.5, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+        self.assertAlmostEqual(line.margin_gain_percent, 36.97, places=2)
+        bill.action_post()
+        self.assertEqual(bill.state, "posted")
+        product.invalidate_recordset()
+        self.assertAlmostEqual(product.standard_price, 4.5, places=4)
+        self.assertAlmostEqual(product.list_price, 7.14, places=2)
+        log = self.env["product.custom.margin.log"].sudo().search([("move_id", "=", bill.id)])
+        self.assertEqual(len(log), 1)
+        self.assertEqual(log.state, "applied")
+        self.assertEqual(log.applied_by_id, self.env.user)
+        self.assertEqual(log.global_discount_type, "percent")
+        self.assertAlmostEqual(log.global_discount_value, 10.0, places=2)
+        self.assertAlmostEqual(log.global_discount_amount, 0.5, places=2)
+        self.assertAlmostEqual(log.binance_rate, 100.0, places=4)
+        self.assertAlmostEqual(log.bcv_rate, 100.0, places=4)
+        self.assertEqual(log.reason, "Pronto pago comercial")
+        bill.button_draft()
+        log.invalidate_recordset()
+        self.assertEqual(log.state, "reverted")
+        self.assertEqual(log.reverted_by_id, self.env.user)
+        product.invalidate_recordset()
+        self.assertAlmostEqual(product.standard_price, 0.0, places=4)
+        self.assertAlmostEqual(product.list_price, 1.0, places=2)
+
+    def test_global_discount_bill_from_order_is_not_applied_twice(self):
+        """La factura hereda el global aplicado en la orden sin duplicarlo."""
+        product, _sale_tax = self._create_taxed_product("Producto global herencia")
+        order = self._create_margin_po(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        order.write(
+            {"margin_global_discount_type": "percent", "margin_global_discount_value": 10.0}
+        )
+        order.action_apply_global_discount()
+        order.button_confirm()
+        bill = self.env["account.move"].browse(order.action_create_invoice()["res_id"])
+        bill.invoice_date = fields.Date.context_today(self)
+        self.assertEqual(bill.margin_global_discount_applied_type, "percent")
+        self.assertAlmostEqual(bill.margin_global_discount_applied_value, 10.0, places=2)
+        self.assertFalse(bill.margin_global_discount_is_pending)
+        line = bill.invoice_line_ids
+        self.assertAlmostEqual(line.discount, 10.0, places=2)
+        self.assertAlmostEqual(line.margin_global_discount_original, 0.0, places=2)
+        self.assertAlmostEqual(line.margin_global_discount_applied_percent, 10.0, places=2)
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.5, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+        self.assertAlmostEqual(line.margin_gain_percent, 36.97, places=2)
+        # Reaplicar en la factura no acumula el descuento.
+        bill.action_apply_global_discount()
+        self.assertAlmostEqual(line.discount, 10.0, places=2)
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.5, places=4)
+        # Cambiar el global en la factura recalcula desde el descuento original.
+        bill.write({"margin_global_discount_value": 15.0})
+        bill.action_apply_global_discount()
+        self.assertAlmostEqual(line.discount, 15.0, places=2)
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.25, places=4)
+
+    def test_global_discount_reapplies_after_line_discount_rewrite(self):
+        """Si el descuento de línea se reescribe, el global se vuelve a combinar."""
+        product, _sale_tax = self._create_taxed_product("Producto global reescrito")
+        order = self._create_margin_po(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        order.write(
+            {"margin_global_discount_type": "percent", "margin_global_discount_value": 10.0}
+        )
+        order.action_apply_global_discount()
+        line = order.order_line
+        self.assertAlmostEqual(line.discount, 10.0, places=2)
+        line.write({"discount": 5.0})
+        self.assertAlmostEqual(line.margin_global_discount_original, 5.0, places=2)
+        self.assertAlmostEqual(line.discount, 14.5, places=2)
+        self.assertAlmostEqual(line.margin_global_discount_applied_percent, 10.0, places=2)
+        self.assertAlmostEqual(line.margin_unit_cost_usd, 4.275, places=4)
+        self.assertAlmostEqual(line.margin_sale_price_usd, 7.14, places=2)
+
+    def test_global_discount_validations_and_states(self):
+        """Rechaza valores inválidos, monto mayor a la base y cambios fuera de borrador."""
+        product, _sale_tax = self._create_taxed_product("Producto global validaciones")
+        order = self._create_margin_po(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        with self.assertRaises(ValidationError):
+            order.write(
+                {"margin_global_discount_type": "percent", "margin_global_discount_value": 100.0}
+            )
+        with self.assertRaises(ValidationError):
+            order.write({"margin_global_discount_value": -1.0})
+        with self.assertRaises(UserError):
+            order.action_apply_global_discount()
+        order.write({"margin_global_discount_type": "amount", "margin_global_discount_value": 5.0})
+        with self.assertRaises(UserError):
+            order.action_apply_global_discount()
+        order.write(
+            {"margin_global_discount_type": "percent", "margin_global_discount_value": 10.0}
+        )
+        order.action_apply_global_discount()
+        order.button_confirm()
+        with self.assertRaises(UserError):
+            order.action_apply_global_discount()
+        with self.assertRaises(UserError):
+            order.action_remove_global_discount()
+
+        bill = self._create_direct_bill(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+            post=True,
+        )
+        bill.write({"margin_global_discount_type": "percent", "margin_global_discount_value": 10.0})
+        with self.assertRaises(UserError):
+            bill.action_apply_global_discount()
+        with self.assertRaises(UserError):
+            bill.action_remove_global_discount()
+
+    def test_global_discount_max_percent_parameter(self):
+        """El parámetro opcional limita el porcentaje global a usuarios no gerentes."""
+        product, _sale_tax = self._create_taxed_product("Producto global límite")
+        order = self._create_margin_po(
+            product=product,
+            price_unit=5.0,
+            discount=0.0,
+            quantity=1.0,
+            binance=100.0,
+            bcv=100.0,
+            margin=30.0,
+        )
+        self.env["ir.config_parameter"].sudo().set_param(
+            "product_custom_margin.max_global_discount_percent", "20"
+        )
+        limited_user = (
+            self.env["res.users"]
+            .with_context(no_reset_password=True)
+            .create(
+                {
+                    "name": "Comprador limitado descuento global",
+                    "login": "comprador_global_test",
+                    "email": "comprador_global@example.com",
+                    "group_ids": [
+                        Command.set(
+                            [
+                                self.env.ref("base.group_user").id,
+                                self.env.ref("purchase.group_purchase_user").id,
+                            ]
+                        )
+                    ],
+                }
+            )
+        )
+        order.write(
+            {"margin_global_discount_type": "percent", "margin_global_discount_value": 30.0}
+        )
+        with self.assertRaises(UserError):
+            order.with_user(limited_user).action_apply_global_discount()
+        self.assertAlmostEqual(order.order_line.discount, 0.0, places=2)
+        # Un gerente de compras puede superar el límite.
+        order.action_apply_global_discount()
+        self.assertAlmostEqual(order.order_line.discount, 30.0, places=2)
+
+    def test_global_discount_view_fields_and_report_templates(self):
+        """Los campos y botones del global están en formularios y las plantillas de PDF."""
+        purchase_arch = self.env["purchase.order"].get_views([(False, "form")])["views"]["form"][
+            "arch"
+        ]
+        purchase_root = etree.fromstring(purchase_arch.encode())
+        for field_name in (
+            "margin_global_discount_type",
+            "margin_global_discount_value",
+            "margin_global_discount_amount",
+            "margin_global_discount_is_pending",
+        ):
+            self.assertTrue(purchase_root.xpath(f"//field[@name='{field_name}']"))
+        self.assertTrue(purchase_root.xpath("//button[@name='action_apply_global_discount']"))
+        self.assertTrue(purchase_root.xpath("//button[@name='action_remove_global_discount']"))
+        move_arch = self.env["account.move"].get_views([(False, "form")])["views"]["form"]["arch"]
+        move_root = etree.fromstring(move_arch.encode())
+        for field_name in (
+            "margin_global_discount_type",
+            "margin_global_discount_value",
+            "margin_global_discount_amount",
+            "margin_global_discount_is_pending",
+        ):
+            self.assertTrue(move_root.xpath(f"//field[@name='{field_name}']"))
+        self.assertTrue(move_root.xpath("//button[@name='action_apply_global_discount']"))
+        self.assertTrue(move_root.xpath("//button[@name='action_remove_global_discount']"))
+        self.env.ref("product_custom_margin.report_purchaseorder_document_custom_margin")
+        self.env.ref("product_custom_margin.report_invoice_document_custom_margin")

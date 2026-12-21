@@ -14,7 +14,7 @@ class PosConfig(models.Model):
     bcv_currency_id = fields.Many2one(
         "res.currency",
         string="Moneda BCV",
-        default=lambda self: self.env.ref("base.VES", raise_if_not_found=False),
+        default=lambda self: self.env.ref("base.VEF", raise_if_not_found=False),
         ondelete="restrict",
     )
 

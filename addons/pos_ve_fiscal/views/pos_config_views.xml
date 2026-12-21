@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="pos_config_view_form_ve_fiscal" model="ir.ui.view">
+        <field name="name">pos.config.form.ve.fiscal</field>
+        <field name="model">pos.config</field>
+        <field name="inherit_id" ref="point_of_sale.pos_config_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='configuration']" position="after">
+                <page string="Fiscal Venezuela" name="ve_fiscal">
+                    <group>
+                        <group string="Impresora fiscal">
+                            <field name="ve_fiscal_enabled" readonly="1"/>
+                            <field name="ve_fiscal_device_id"
+                                   invisible="not ve_fiscal_enabled"
+                                   options="{'no_create': True}"/>
+                            <field name="ve_fiscal_ready" invisible="1"/>
+                        </group>
+                        <group string="Ticket térmico">
+                            <field name="ve_allow_thermal_ticket" readonly="1"/>
+                            <div class="text-muted" colspan="2">
+                                La cola Xprinter, el ancho de papel y el puente local
+                                se configuran en el perfil de impresora fiscal.
+                            </div>
+                        </group>
+                    </group>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>
+

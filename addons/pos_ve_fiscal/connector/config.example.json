@@ -1,0 +1,12 @@
+{
+  "host": "127.0.0.1",
+  "port": 8765,
+  "token": "REPLACE_WITH_A_LONG_RANDOM_SECRET",
+  "database": "bridge_jobs.sqlite3",
+  "simulation_mode": true,
+  "allow_fiscal_operations": false,
+  "allow_thermal_printing": false,
+  "allowed_com_ports": ["COM1"],
+  "allowed_windows_printers": ["Xprinter"],
+  "allowed_clients": []
+}

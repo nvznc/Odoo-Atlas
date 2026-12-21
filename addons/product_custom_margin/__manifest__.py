@@ -1,9 +1,9 @@
 {
     "name": "Custom Margin - Compras, Inventario y POS (Venezuela)",
-    "version": "19.0.5.0.1",
+    "version": "19.0.6.0.0",
     "category": "Purchases/Purchases",
     "summary": "Costo editable y cálculo por línea de ganancia, precio de venta, IVA "
-    "y precio final; el descuento de compra solo afecta el costo unitario.",
+    "y precio final; descuento de línea y descuento global de compra.",
     "description": """
 Custom Margin - Compras, Inventario y POS (Venezuela)
 =====================================================
@@ -20,6 +20,14 @@ Extiende el margen financiero de productos al flujo de compras:
 * El % de descuento de compra solo afecta el Costo unitario (regla de compras
   Venezuela): mantiene el Precio de venta y recalcula automáticamente el % de
   ganancia.
+* Descuento global de compra en órdenes de compra y facturas de proveedor:
+  porcentaje o monto fijo antes de IVA, con botones Aplicar descuento global y
+  Quitar descuento. Se combina de forma multiplicativa con el descuento de línea
+  (10 % + 10 % = 19 %), es idempotente y restaura el descuento original al
+  quitarlo. Al confirmar/validar se actualizan costo, precio de venta e IVA del
+  producto; la factura creada desde la orden hereda el descuento sin duplicarlo.
+  El PDF muestra la fila Descuento global y la columna final se llama
+  % desc. línea.
 * Fórmulas por línea::
 
       Costo ajustado = Costo unitario USD * Tasa Binance / Tasa BCV
@@ -56,6 +64,7 @@ USD que el POS venezolano convierte a bolívares.
         "views/product_views.xml",
         "views/purchase_views.xml",
         "views/account_move_views.xml",
+        "views/report_templates.xml",
     ],
     "post_init_hook": "post_init_hook",
     "installable": True,

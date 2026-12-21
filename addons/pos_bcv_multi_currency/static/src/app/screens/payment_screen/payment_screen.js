@@ -5,14 +5,14 @@ patch(PaymentScreen.prototype, {
     async addNewPaymentLine(paymentMethod) {
         const result = await super.addNewPaymentLine(...arguments);
         const line = this.selectedPaymentLine;
-        if (result && line?.isVes?.()) {
+        if (result && line?.isVef?.()) {
             this.numberBuffer.set(line.paymentAmount.toString());
         }
         return result;
     },
     updateSelectedPaymentline(amount = false) {
         const line = this.selectedPaymentLine;
-        if (!line?.isVes?.()) {
+        if (!line?.isVef?.()) {
             return super.updateSelectedPaymentline(amount);
         }
         if (amount === false) {

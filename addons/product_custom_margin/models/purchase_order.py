@@ -19,6 +19,53 @@ class PurchaseOrder(models.Model):
             return fields.Datetime.context_timestamp(self, self.date_order).date()
         return fields.Date.context_today(self)
 
+    def _margin_get_global_discount_lines(self):
+        """Líneas de producto de la orden elegibles para descuento global."""
+        self.ensure_one()
+        return self.order_line.filtered(
+            lambda line: not line.display_type and not line.is_downpayment and line.product_id
+        )
+
+    def _margin_check_global_discount_editable(self):
+        """El descuento global solo se aplica o quita en orden en borrador o enviada."""
+        self.ensure_one()
+        if self.state not in ("draft", "sent") or self.locked:
+            raise UserError(
+                _(
+                    "El descuento global solo se puede aplicar o quitar en una orden de "
+                    "compra en borrador o enviada."
+                )
+            )
+
+    @api.depends(
+        "margin_global_discount_type",
+        "margin_global_discount_value",
+        "order_line.price_subtotal",
+        "order_line.discount",
+        "order_line.margin_global_discount_applied_percent",
+        "order_line.display_type",
+        "order_line.product_id",
+        "order_line.is_downpayment",
+    )
+    def _compute_margin_global_discount_amount(self):
+        """Recalcula el monto estimado cuando cambian líneas o el valor global."""
+        return super()._compute_margin_global_discount_amount()
+
+    @api.depends(
+        "margin_global_discount_type",
+        "margin_global_discount_value",
+        "margin_global_discount_applied_type",
+        "margin_global_discount_applied_value",
+        "order_line.price_subtotal",
+        "order_line.margin_global_discount_applied_percent",
+        "order_line.display_type",
+        "order_line.product_id",
+        "order_line.is_downpayment",
+    )
+    def _compute_margin_global_discount_is_pending(self):
+        """Recalcula si el descuento global quedó pendiente de aplicar."""
+        return super()._compute_margin_global_discount_is_pending()
+
     def _margin_get_cost_entries(self):
         """Devuelve los valores de margen de cada línea de producto."""
         self.ensure_one()
@@ -75,14 +122,22 @@ class PurchaseOrder(models.Model):
         )
 
     def button_approve(self, force=False):
-        """Al confirmar la orden aplica el cálculo si las tasas están completas."""
+        """Al confirmar valida pendientes y aplica el cálculo si las tasas están completas."""
+        self._margin_check_global_discount_pending()
         result = super().button_approve(force=force)
         for order in self.filtered(lambda item: item.state == "purchase"):
             order._apply_margin_cost_and_price(raise_on_missing=False)
         return result
 
+    def _prepare_supplier_info(self, partner, line, price, currency):
+        """No guarda el descuento combinado del global como descuento del proveedor."""
+        vals = super()._prepare_supplier_info(partner, line, price, currency)
+        if (line.margin_global_discount_applied_percent or 0.0) > 0:
+            vals["discount"] = line.margin_global_discount_original
+        return vals
+
     def _prepare_invoice(self):
-        """Hereda las tasas de la orden a la factura de proveedor."""
+        """Hereda las tasas y el descuento global de la orden a la factura."""
         invoice_vals = super()._prepare_invoice()
         invoice_vals.update(
             {
@@ -90,6 +145,11 @@ class PurchaseOrder(models.Model):
                 "margin_bcv_rate": self.margin_bcv_rate,
                 "margin_bcv_rate_date": self.margin_bcv_rate_date,
                 "margin_bcv_rate_source": self.margin_bcv_rate_source,
+                "margin_global_discount_type": self.margin_global_discount_type,
+                "margin_global_discount_value": self.margin_global_discount_value,
+                "margin_global_discount_applied_type": self.margin_global_discount_applied_type,
+                "margin_global_discount_applied_value": self.margin_global_discount_applied_value,
+                "margin_global_discount_reason": self.margin_global_discount_reason,
             }
         )
         return invoice_vals

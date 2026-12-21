@@ -7,6 +7,51 @@
         <field name="model">account.move</field>
         <field name="inherit_id" ref="account.view_move_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//group[hasclass('oe_subtotal_footer')]/field[@name='tax_totals']" position="before">
+                <group
+                    name="custom_margin_global_discount"
+                    string="Descuento global de compra"
+                    colspan="2"
+                    invisible="move_type != 'in_invoice'"
+                >
+                    <field
+                        name="margin_global_discount_type"
+                        readonly="state != 'draft'"
+                    />
+                    <label for="margin_global_discount_value"/>
+                    <div class="o_row">
+                        <field
+                            name="margin_global_discount_value"
+                            readonly="state != 'draft'"
+                        />
+                        <button
+                            name="action_apply_global_discount"
+                            type="object"
+                            string="Aplicar descuento global"
+                            class="btn-secondary"
+                            invisible="state != 'draft'"
+                        />
+                        <button
+                            name="action_remove_global_discount"
+                            type="object"
+                            string="Quitar descuento"
+                            class="btn-link"
+                            invisible="state != 'draft' or not margin_global_discount_applied_value"
+                        />
+                    </div>
+                    <field name="margin_global_discount_amount" readonly="1"/>
+                    <field
+                        name="margin_global_discount_reason"
+                        readonly="state != 'draft'"
+                    />
+                    <field
+                        name="margin_global_discount_is_pending"
+                        invisible="not margin_global_discount_is_pending"
+                    />
+                    <field name="margin_global_discount_applied_type" invisible="1"/>
+                    <field name="margin_global_discount_applied_value" invisible="1"/>
+                </group>
+            </xpath>
             <xpath expr="//header/button[@name='button_set_checked']" position="after">
                 <button
                     name="action_apply_margin_cost_and_price"
@@ -91,10 +136,10 @@
                 />
             </xpath>
 
-            <!-- % de descuento visible al final de la línea -->
+            <!-- % de descuento de línea visible al final; el global se controla en totales -->
             <xpath expr="//field[@name='invoice_line_ids']/list/field[@name='discount']" position="attributes">
                 <attribute name="optional">show</attribute>
-                <attribute name="string">% de descuento</attribute>
+                <attribute name="string">% desc. línea</attribute>
             </xpath>
 
             <!-- Precio unitario e Importe ocultos por defecto, disponibles en el filtro de campos -->

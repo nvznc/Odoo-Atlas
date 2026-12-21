@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_pos_order_form_ve_fiscal" model="ir.ui.view">
+        <field name="name">pos.order.form.ve.fiscal</field>
+        <field name="model">pos.order</field>
+        <field name="inherit_id" ref="point_of_sale.view_pos_pos_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='products']" position="after">
+                <page string="Documento POS" name="ve_fiscal_document">
+                    <group>
+                        <field name="ve_fiscal_output" readonly="1"/>
+                        <field name="ve_fiscal_status" readonly="1"/>
+                        <field name="ve_fiscal_number" readonly="1"/>
+                        <field name="ve_fiscal_serial" readonly="1"/>
+                    </group>
+                    <field name="ve_fiscal_job_ids" readonly="1">
+                        <list>
+                            <field name="name"/>
+                            <field name="operation"/>
+                            <field name="state"/>
+                            <field name="device_id"/>
+                            <field name="fiscal_number"/>
+                            <field name="requested_at"/>
+                            <field name="error_message"/>
+                        </list>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
+</odoo>
+

@@ -1676,3 +1676,106 @@ descuento** para que quede al final.
 - `tests/test_purchase_margin.py`.
 - `__manifest__.py`: versión `19.0.5.0.1` y descripción.
 - `README.md` del addon, `README.md` raíz y `CAMBIOS.md`.
+
+---
+
+## 21. Descuento global de compra (2026-12-21)
+
+Réplica para compras de la funcionalidad de `ant_invoice_discount` (descuento
+global de factura), integrada con `product_custom_margin`.
+
+### 21.1 Cambios funcionales (versión `19.0.6.0.0`)
+
+- **Cabecera de orden de compra y factura de proveedor**:
+  - Campos `margin_global_discount_type` (Porcentaje / Monto fijo),
+    `margin_global_discount_value`, monto calculado
+    `margin_global_discount_amount`, motivo opcional, tipo/valor aplicado y
+    indicador `margin_global_discount_is_pending`.
+  - Bloque **Descuento global de compra** en la zona de totales con botones
+    **Aplicar descuento global** y **Quitar descuento**. Editable solo en orden
+    en borrador/enviada o factura de proveedor en borrador.
+  - La confirmación de la orden y la validación de la factura se bloquean si hay
+    un descuento global pendiente de aplicar o quitar.
+- **Cálculo y aplicación**:
+  - Porcentaje (0 a menos de 100 %) o monto fijo antes de IVA en moneda del
+    documento (mayor a cero y menor a la base neta). El monto fijo se reparte
+    proporcional al neto de cada línea con residuo determinista.
+  - Se materializa en el campo `discount` de cada línea de producto combinado
+    de forma multiplicativa: 10 % de línea + 10 % global = 19 %.
+  - Se guarda el descuento original de cada línea
+    (`margin_global_discount_original`) y el porcentaje global aplicado
+    (`margin_global_discount_applied_percent`): reaplicar es idempotente,
+    cambiar el global recalcula desde el original y **Quitar descuento** restaura
+    el descuento original.
+  - Baja base, IVA de compra y total; reduce el Costo unitario, conserva el
+    Precio de venta y recalcula la ganancia. La valoración de inventario y los
+    reportes de Odoo quedan alineados porque el descuento vive en las líneas.
+  - Si Odoo reescribe el descuento de línea (producto/cantidad/proveedor) o el
+    usuario lo cambia con el global activo, se toma como nuevo descuento original
+    y se vuelve a combinar.
+  - Al confirmar la orden no se guarda el descuento combinado en
+    `product.supplierinfo`: se conserva el descuento original.
+  - La factura creada desde la orden hereda el descuento global ya aplicado y no
+    lo aplica dos veces; en borrador puede cambiarse o quitarse.
+- **Auditoría y vistas**:
+  - `product.custom.margin.log` guarda además usuario que aplica/revierte, tipo,
+    valor y monto del descuento global, tasas Binance/BCV y motivo.
+  - Columna final renombrada a `% desc. línea`; sin columna extra por línea.
+  - Plantillas PDF de orden de compra y factura de proveedor muestran la fila
+    informativa **Descuento global**.
+  - Parámetro opcional `product_custom_margin.max_global_discount_percent` para
+    limitar el porcentaje global a usuarios que no sean gerentes de compras ni
+    contabilidad.
+- **Compatibilidad**: no se modificaron `currency_rate_bcv`,
+  `pos_bcv_multi_currency` ni `pos_ve_fiscal` para esta función; el descuento de
+  compras no afecta POS ni fiscalidad.
+
+### 21.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_margin_test` desde `odoo_atlas`: upgrade a
+  `19.0.6.0.0` y `--test-tags /product_custom_margin`: **74 pruebas, 0 fallos,
+  0 errores** (`24` de margen de producto + `50` de compras/facturas).
+- Nuevas pruebas: porcentaje global en orden (costo, precio de venta, ganancia,
+  IVA, subtotales); combinación multiplicativa, idempotencia, cambio de valor y
+  restauración; monto fijo con reparto y redondeo; formulario de compra,
+  bloqueo al confirmar, aplicación y descuento original en `supplierinfo`; IVA
+  de compra reducido en factura; validación con pendiente y auditoría del log;
+  herencia orden → factura sin doble aplicación; reaplicación tras reescribir el
+  descuento de línea; validaciones y estados; límite por parámetro para usuarios
+  no gerentes; campos/botones en vistas y plantillas PDF.
+- Ruff check y Ruff format check: OK. XML, CSV y compileall: OK.
+- CI de GitHub se ejecuta al publicar este cambio.
+
+### 21.3 Archivos modificados
+
+- `models/margin_mixin.py`: campos, validaciones, reparto, aplicación/quitado,
+  límite opcional, pendiente y campos por línea de descuento global.
+- `models/purchase_order.py`: líneas elegibles, bloqueo, herencia a factura y
+  `supplierinfo` con descuento original.
+- `models/purchase_order_line.py`: copia a factura y reaplicación del global.
+- `models/account_move.py`: líneas elegibles, bloqueo al validar, auditoría en
+  el log y cálculo de pendiente/monto.
+- `models/account_move_line.py`: elegibilidad, copia y reaplicación.
+- `models/product_custom_margin_log.py`: campos de auditoría del descuento.
+- `views/purchase_views.xml`, `views/account_move_views.xml`,
+  `views/report_templates.xml`.
+- `tests/test_purchase_margin.py`, `__manifest__.py` (versión `19.0.6.0.0`).
+- `README.md` del addon, `README.md` raíz y `CAMBIOS.md`.
+
+---
+
+## 22. Sincronización de addons VEF/EUR al repositorio (2026-12-21)
+
+- `currency_rate_bcv` actualizado a `19.0.1.1.0` (VEF/USD y EUR) desde la copia
+  operativa de `C:\odoo\addons`, con pruebas de EUR/VEF.
+- `pos_bcv_multi_currency` sincronizado con la nomenclatura **VEF** (`base.VEF`,
+  `isVef()`, pruebas VEF) que exige `pos_ve_fiscal`.
+- `pos_ve_fiscal` (`19.0.1.0.1`) incorporado al repositorio como código fuente
+  (modelos, servicios, vistas, JS, connector y fuentes C#). Se excluyeron el
+  ejecutable `PosVeFiscalBridge.exe`, `connector/config.json` con token y las
+  cachés `__pycache__`.
+- `pyproject.toml`: se agregó una excepción de lint para el código heredado de
+  `pos_ve_fiscal` (docstrings/complejidad/estilos) sin alterar su lógica; el
+  resto del repositorio mantiene las reglas de Ruff.
+- Ruff check y format check sobre los addons sincronizados: OK.
+- No se modificó la copia operativa `C:\odoo\addons` ni las bases de datos.

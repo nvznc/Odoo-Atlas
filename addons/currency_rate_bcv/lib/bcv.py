@@ -1,4 +1,4 @@
-"""Cliente para obtener la tasa oficial USD/VES desde el BCV."""
+"""Cliente para obtener las tasas oficiales USD y EUR/VEF desde el BCV."""
 
 import logging
 import os
@@ -30,6 +30,7 @@ class BCVRate(TypedDict):
     """Resultado normalizado de una consulta al BCV."""
 
     usd: Decimal
+    eur: Decimal | None
     date: date | None
     url: str
     fetched_at: datetime
@@ -71,11 +72,11 @@ def _normalize_separators(value: str) -> str:
     return value.replace(".", "") if value.count(".") > 1 else value
 
 
-def _parse_decimal(raw: str | None) -> Decimal:
+def _parse_decimal(raw: str | None, label: str = "dólar") -> Decimal:
     """Convierte un valor del BCV a Decimal positivo."""
     value = "".join((raw or "").split())
     if not value:
-        raise BCVError("La página del BCV no contiene el valor del dólar.")
+        raise BCVError(f"La página del BCV no contiene el valor del {label}.")
 
     value = _normalize_separators(value)
     if not _NUMERIC_RE.match(value):
@@ -87,6 +88,20 @@ def _parse_decimal(raw: str | None) -> Decimal:
     if not number.is_finite() or number <= 0:
         raise _invalid_rate(raw)
     return number
+
+
+def _parse_rate_value(
+    tree: lxml_html.HtmlElement,
+    box_id: str,
+    label: str,
+) -> Decimal:
+    """Extrae y normaliza el valor publicado en una caja del BCV."""
+    values = tree.xpath(f'//*[@id="{box_id}"]//strong[contains(@class, "strong-tb")]/text()')
+    if not values:
+        values = tree.xpath(f'//*[@id="{box_id}"]//strong/text()')
+    if not values:
+        raise BCVError(f"No se encontró el valor del {label} en la página del BCV.")
+    return _parse_decimal(values[0], label=label)
 
 
 def _parse_date(tree: lxml_html.HtmlElement) -> date | None:
@@ -111,7 +126,11 @@ def _parse_date(tree: lxml_html.HtmlElement) -> date | None:
 
 
 def fetch_bcv_rates() -> BCVRate:
-    """Consulta la página del BCV y devuelve la tasa USD normalizada."""
+    """Consulta la página del BCV y devuelve las tasas USD/EUR normalizadas.
+
+    El dólar es obligatorio; el euro se devuelve como ``None`` cuando no
+    está disponible, para no bloquear la sincronización del dólar.
+    """
     request = urllib.request.Request(
         BCV_URL,
         headers={
@@ -133,14 +152,17 @@ def fetch_bcv_rates() -> BCVRate:
     except (ValueError, etree.ParserError) as exc:
         raise BCVError("No se pudo interpretar la página del BCV.") from exc
 
-    values = tree.xpath('//*[@id="dolar"]//strong[contains(@class, "strong-tb")]/text()')
-    if not values:
-        values = tree.xpath('//*[@id="dolar"]//strong/text()')
-    if not values:
-        raise BCVError("No se encontró el valor del dólar en la página del BCV.")
+    usd = _parse_rate_value(tree, "dolar", "dólar")
+
+    try:
+        eur = _parse_rate_value(tree, "euro", "euro")
+    except BCVError as exc:
+        _logger.warning("No se pudo obtener la tasa del euro del BCV: %s", exc)
+        eur = None
 
     return {
-        "usd": _parse_decimal(values[0]),
+        "usd": usd,
+        "eur": eur,
         "date": _parse_date(tree),
         "url": BCV_URL,
         "fetched_at": datetime.now(UTC),

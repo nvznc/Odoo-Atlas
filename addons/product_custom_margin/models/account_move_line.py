@@ -1,6 +1,6 @@
 from odoo import api, fields, models
 
-from .margin_mixin import AMOUNT_DIGITS
+from .margin_mixin import AMOUNT_DIGITS, CTX_GLOBAL_SYNC
 
 CTX_LINE_SYNC = "product_custom_margin_line_sync"
 TRIGGER_FIELDS = frozenset(
@@ -33,6 +33,15 @@ class AccountMoveLine(models.Model):
         """Compañía de la factura."""
         self.ensure_one()
         return self.move_id.company_id or self.env.company
+
+    def _margin_global_discount_applicable(self):
+        """La línea de factura es elegible solo en facturas de proveedor tipo producto."""
+        self.ensure_one()
+        return bool(
+            self.move_id.move_type == "in_invoice"
+            and self.display_type == "product"
+            and self.product_id
+        )
 
     def _margin_get_rates(self):
         """Tasas Binance y BCV de la cabecera de la factura."""
@@ -170,5 +179,7 @@ class AccountMoveLine(models.Model):
         res = super().write(vals)
         if self.env.context.get(CTX_LINE_SYNC):
             return res
+        if not self.env.context.get(CTX_GLOBAL_SYNC):
+            self._margin_reapply_global_discount_if_needed(vals)
         self._margin_after_write(vals, TRIGGER_FIELDS, product_changed)
         return res

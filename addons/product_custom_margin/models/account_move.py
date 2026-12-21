@@ -15,6 +15,55 @@ class AccountMove(models.Model):
         self.ensure_one()
         return self.invoice_date or self.date or fields.Date.context_today(self)
 
+    def _margin_global_discount_applies_to_document(self):
+        """El descuento global solo aplica a facturas de proveedor."""
+        return self.move_type == "in_invoice"
+
+    def _margin_get_global_discount_lines(self):
+        """Líneas de producto de la factura de proveedor elegibles para descuento global."""
+        self.ensure_one()
+        return self.invoice_line_ids.filtered(
+            lambda line: line.display_type == "product" and line.product_id
+        )
+
+    def _margin_check_global_discount_editable(self):
+        """El descuento global solo se aplica o quita en factura de proveedor en borrador."""
+        self.ensure_one()
+        if self.move_type != "in_invoice" or self.state != "draft":
+            raise UserError(
+                _(
+                    "El descuento global solo se puede aplicar o quitar en una factura "
+                    "de proveedor en borrador."
+                )
+            )
+
+    @api.depends(
+        "margin_global_discount_type",
+        "margin_global_discount_value",
+        "invoice_line_ids.price_subtotal",
+        "invoice_line_ids.discount",
+        "invoice_line_ids.margin_global_discount_applied_percent",
+        "invoice_line_ids.display_type",
+        "invoice_line_ids.product_id",
+    )
+    def _compute_margin_global_discount_amount(self):
+        """Recalcula el monto estimado cuando cambian líneas o el valor global."""
+        return super()._compute_margin_global_discount_amount()
+
+    @api.depends(
+        "margin_global_discount_type",
+        "margin_global_discount_value",
+        "margin_global_discount_applied_type",
+        "margin_global_discount_applied_value",
+        "invoice_line_ids.price_subtotal",
+        "invoice_line_ids.margin_global_discount_applied_percent",
+        "invoice_line_ids.display_type",
+        "invoice_line_ids.product_id",
+    )
+    def _compute_margin_global_discount_is_pending(self):
+        """Recalcula si el descuento global quedó pendiente de aplicar."""
+        return super()._compute_margin_global_discount_is_pending()
+
     @api.onchange("margin_binance_rate", "margin_bcv_rate")
     def _onchange_margin_rates(self):
         """Al cambiar las tasas recalcula el precio de cada línea con su ganancia."""
@@ -90,6 +139,17 @@ class AccountMove(models.Model):
                 "new_margin_percent": new_state["margin_percent"],
                 "new_company_tax_ids": [Command.set(new_state["tax_ids"])],
                 "state": "applied",
+                "applied_by_id": self.env.user.id,
+                "global_discount_type": self.margin_global_discount_applied_type or False,
+                "global_discount_value": self.margin_global_discount_applied_value or 0.0,
+                "global_discount_amount": (
+                    self.margin_global_discount_amount
+                    if self.margin_global_discount_applied_value
+                    else 0.0
+                ),
+                "binance_rate": self.margin_binance_rate or 0.0,
+                "bcv_rate": self.margin_bcv_rate or 0.0,
+                "reason": self.margin_global_discount_reason or False,
             }
             if log and log.state == "applied":
                 # Reaplicación en borrador o al validar: conserva el estado
@@ -175,6 +235,9 @@ class AccountMove(models.Model):
 
     def _post(self, soft=True):
         """Al publicar una factura de proveedor aplica el costo y el precio final."""
+        self.filtered(
+            lambda item: item.move_type == "in_invoice"
+        )._margin_check_global_discount_pending()
         posted = super()._post(soft=soft)
         for move in posted.filtered(
             lambda item: item.move_type == "in_invoice" and item.state == "posted"

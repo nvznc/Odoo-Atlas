@@ -11,13 +11,13 @@
 
     <t t-inherit="point_of_sale.PaymentScreenPaymentLines" t-inherit-mode="extension">
         <xpath expr="//div[hasclass('payment-amount')]/PriceFormatter" position="before">
-            <div t-if="line.isVes()" class="text-end lh-sm">
+            <div t-if="line.isVef()" class="text-end lh-sm">
                 <div t-esc="line.formattedPaymentAmount"/>
                 <small class="text-muted" t-esc="line.formattedUsdAmount"/>
             </div>
         </xpath>
         <xpath expr="//div[hasclass('payment-amount')]/PriceFormatter" position="attributes">
-            <attribute name="t-if">!line.isVes()</attribute>
+            <attribute name="t-if">!line.isVef()</attribute>
         </xpath>
     </t>
 

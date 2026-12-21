@@ -196,7 +196,7 @@ class PosSession(models.Model):
         config = config or (self[:1].config_id if self else False)
         company = company or (self[:1].company_id if self else self.env.company)
         currency = (
-            config.bcv_currency_id if config else self.env.ref("base.VES", raise_if_not_found=False)
+            config.bcv_currency_id if config else self.env.ref("base.VEF", raise_if_not_found=False)
         )
         if not currency:
             return {

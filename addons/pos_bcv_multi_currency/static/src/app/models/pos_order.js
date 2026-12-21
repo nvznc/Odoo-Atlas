@@ -34,7 +34,7 @@ patch(PosOrder.prototype, {
         }
         return this.bcvCurrency.round(
             this.payment_ids.reduce((total, payment) => {
-                if (payment.isVes?.() || payment.paymentCurrency?.id === this.bcvCurrency.id) {
+                if (payment.isVef?.() || payment.paymentCurrency?.id === this.bcvCurrency.id) {
                     return total + payment.paymentAmount;
                 }
                 return total;
@@ -78,7 +78,7 @@ patch(PosOrder.prototype, {
             return result;
         }
         const line = result.data;
-        if (!line?.isVes?.()) {
+        if (!line?.isVef?.()) {
             return result;
         }
         line.payment_currency_id = this.bcvCurrency;

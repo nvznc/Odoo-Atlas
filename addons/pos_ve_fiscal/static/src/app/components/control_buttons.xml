@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <t t-inherit="point_of_sale.ControlButtons" t-inherit-mode="extension">
+        <xpath expr="//div[contains(@class, 'control-buttons-modal')]" position="inside">
+            <t t-if="props.showRemainingButtons and this.pos.config.ve_fiscal_ready">
+                <button t-att-class="buttonClass"
+                        t-on-click="() => this.requestVeFiscalReport('x')">
+                    <i class="fa fa-bar-chart me-1" role="img"/>
+                    Reporte X
+                </button>
+                <button t-att-class="buttonClass"
+                        t-on-click="() => this.requestVeFiscalReport('z')">
+                    <i class="fa fa-lock me-1" role="img"/>
+                    Reporte Z (Gerente)
+                </button>
+            </t>
+        </xpath>
+    </t>
+</templates>
+

@@ -24,6 +24,18 @@ max-complexity = 10
 "**/__manifest__.py" = ["B018", "D"]
 "**/tests/*.py" = ["D", "ANN"]
 "**/tests/**/*.py" = ["D", "ANN"]
+# Código sincronizado desde C:\odoo\addons\pos_ve_fiscal (addon operativo existente).
+"addons/pos_ve_fiscal/**/*.py" = [
+    "D",
+    "C901",
+    "BLE001",
+    "E501",
+    "B017",
+    "F401",
+    "I001",
+    "UP015",
+    "UP017",
+]
 
 [tool.ruff.format]
 quote-style = "double"

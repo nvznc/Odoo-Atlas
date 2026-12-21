@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Fila informativa del descuento global en el PDF de la orden de compra -->
+    <template
+        id="report_purchaseorder_document_custom_margin"
+        inherit_id="purchase.report_purchaseorder_document"
+    >
+        <xpath expr="//div[@id='total']//t[@t-call='purchase.document_tax_totals']" position="before">
+            <tr t-if="o.margin_global_discount_applied_value">
+                <td>
+                    <span>Descuento global</span>
+                    <t t-if="o.margin_global_discount_applied_type == 'percent'">
+                        <span> (<t t-out="o.margin_global_discount_applied_value"/>%)</span>
+                    </t>
+                </td>
+                <td class="text-end">
+                    <span
+                        t-out="-o.margin_global_discount_amount"
+                        t-options='{"widget": "monetary", "display_currency": o.currency_id}'
+                    />
+                </td>
+            </tr>
+        </xpath>
+    </template>
+
+    <!-- Fila informativa del descuento global en facturas de proveedor -->
+    <template
+        id="report_invoice_document_custom_margin"
+        inherit_id="account.report_invoice_document"
+    >
+        <xpath expr="//div[@id='total']//t[@t-call='account.document_tax_totals']" position="before">
+            <tr t-if="o.move_type == 'in_invoice' and o.margin_global_discount_applied_value">
+                <td>
+                    <span>Descuento global</span>
+                    <t t-if="o.margin_global_discount_applied_type == 'percent'">
+                        <span> (<t t-out="o.margin_global_discount_applied_value"/>%)</span>
+                    </t>
+                </td>
+                <td class="text-end">
+                    <span
+                        t-out="-o.margin_global_discount_amount"
+                        t-options='{"widget": "monetary", "display_currency": o.currency_id}'
+                    />
+                </td>
+            </tr>
+        </xpath>
+    </template>
+
+</odoo>

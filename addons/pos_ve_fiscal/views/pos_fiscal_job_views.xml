@@ -1,0 +1,150 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="pos_fiscal_job_view_list" model="ir.ui.view">
+        <field name="name">pos.fiscal.job.list</field>
+        <field name="model">pos.fiscal.job</field>
+        <field name="arch" type="xml">
+            <list string="Trabajos fiscales POS"
+                  decoration-danger="state in ('unknown', 'failed')"
+                  decoration-success="state == 'confirmed'">
+                <field name="name"/>
+                <field name="requested_at"/>
+                <field name="operation"/>
+                <field name="state"/>
+                <field name="config_id"/>
+                <field name="device_id"/>
+                <field name="order_id"/>
+                <field name="fiscal_number"/>
+                <field name="reconciliation_method" optional="hide"/>
+                <field name="requested_by"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="pos_fiscal_job_view_form" model="ir.ui.view">
+        <field name="name">pos.fiscal.job.form</field>
+        <field name="model">pos.fiscal.job</field>
+        <field name="arch" type="xml">
+            <form string="Trabajo fiscal POS">
+                <header>
+                    <button name="action_reconcile_from_backend" type="object"
+                            string="Consultar S1 y conciliar" class="btn-secondary"
+                            groups="pos_ve_fiscal.group_pos_fiscal_manager,base.group_system"
+                            invisible="state not in ('sending', 'unknown', 'queued') or operation not in ('invoice', 'report_z')"/>
+                    <button name="action_open_manual_reconciliation" type="object"
+                            string="Registrar comprobante físico" class="btn-warning"
+                            groups="pos_ve_fiscal.group_pos_fiscal_manager,base.group_system"
+                            invisible="state != 'unknown' or operation != 'invoice'"/>
+                    <field name="state" widget="statusbar"
+                           statusbar_visible="queued,sending,accepted,confirmed,unknown,failed"/>
+                </header>
+                <sheet>
+                    <group>
+                        <group>
+                            <field name="name"/>
+                            <field name="operation"/>
+                            <field name="company_id"/>
+                            <field name="config_id"/>
+                            <field name="session_id"/>
+                            <field name="order_id"/>
+                        </group>
+                        <group>
+                            <field name="device_id"/>
+                            <field name="idempotency_key"/>
+                            <field name="bridge_job_id"/>
+                            <field name="fiscal_number"/>
+                            <field name="device_serial"/>
+                            <field name="device_date"/>
+                            <field name="reconciliation_method"/>
+                            <field name="reconciled_by"/>
+                            <field name="reconciled_at"/>
+                            <field name="requested_by"/>
+                            <field name="authorized_by"/>
+                            <field name="requested_at"/>
+                            <field name="completed_at"/>
+                        </group>
+                    </group>
+                    <group>
+                        <field name="error_message" readonly="1"/>
+                        <field name="safe_to_retry" readonly="1"/>
+                    </group>
+                    <group string="Evidencia manual" invisible="not manual_reconciliation_note">
+                        <div class="alert alert-warning" role="alert">
+                            La conciliación manual registra que un comprobante físico fue asociado
+                            a este trabajo; no certifica por sí sola la corrección fiscal o contable
+                            de los importes.
+                        </div>
+                        <field name="manual_reconciliation_note" readonly="1"/>
+                    </group>
+                    <notebook>
+                        <page string="Resumen de solicitud">
+                            <field name="request_summary" readonly="1"/>
+                        </page>
+                        <page string="Respuesta">
+                            <field name="response_data" readonly="1"/>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="pos_fiscal_job_reconcile_wizard_form" model="ir.ui.view">
+        <field name="name">pos.fiscal.job.reconcile.wizard.form</field>
+        <field name="model">pos.fiscal.job.reconcile.wizard</field>
+        <field name="arch" type="xml">
+            <form string="Registrar comprobante fiscal">
+                <group>
+                    <field name="job_id"/>
+                    <field name="fiscal_number"/>
+                    <field name="evidence_note"
+                           placeholder="Ej.: Revisé el comprobante físico; muestra FACTURA 00000002, total Bs 1.089,89. Indique cualquier discrepancia."/>
+                </group>
+                <div class="alert alert-warning" role="alert">
+                    Esto no vuelve a imprimir. Confirme el número y la orden comparando el
+                    comprobante físico. Si los importes están mal, registre la discrepancia
+                    y gestione su tratamiento fiscal por separado.
+                </div>
+                <footer>
+                    <button name="action_confirm" type="object"
+                            string="Registrar conciliación" class="btn-primary"/>
+                    <button string="Cancelar" special="cancel" class="btn-secondary"/>
+                </footer>
+            </form>
+        </field>
+    </record>
+
+    <record id="pos_fiscal_job_action" model="ir.actions.act_window">
+        <field name="name">Trabajos fiscales</field>
+        <field name="res_model">pos.fiscal.job</field>
+        <field name="view_mode">list,form</field>
+        <field name="context">{'search_default_group_by_state': 1}</field>
+    </record>
+    <record id="pos_fiscal_job_view_search" model="ir.ui.view">
+        <field name="name">pos.fiscal.job.search</field>
+        <field name="model">pos.fiscal.job</field>
+        <field name="arch" type="xml">
+            <search>
+                <field name="name"/>
+                <field name="order_id"/>
+                <field name="device_id"/>
+                <filter name="pending" string="Pendientes"
+                        domain="[('state', 'in', ('queued', 'sending', 'unknown'))]"/>
+                <filter name="confirmed" string="Confirmados"
+                        domain="[('state', '=', 'confirmed')]"/>
+                <group>
+                    <filter name="group_by_state" string="Estado"
+                            context="{'group_by': 'state'}"/>
+                    <filter name="group_by_device" string="Impresora"
+                            context="{'group_by': 'device_id'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+    <menuitem id="menu_pos_fiscal_jobs"
+              name="Trabajos y auditoría"
+              parent="menu_pos_fiscal_root"
+              action="pos_fiscal_job_action"
+              sequence="20"/>
+</odoo>
+

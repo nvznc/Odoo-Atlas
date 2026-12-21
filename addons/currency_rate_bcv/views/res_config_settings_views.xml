@@ -7,8 +7,8 @@
         <field name="arch" type="xml">
             <xpath expr="//setting[@id='update_exchange_rates']" position="replace">
                 <setting id="update_exchange_rates"
-                         string="Tasa de cambio BCV"
-                         help="Actualiza la tasa oficial VES/USD desde bcv.org.ve">
+                         string="Tasas de cambio BCV"
+                         help="Actualiza las tasas oficiales VEF y EUR desde bcv.org.ve">
                     <div class="content-group">
                         <div class="mt8">
                             <button name="action_update_bcv_rate"
@@ -21,7 +21,7 @@
                             Último intento: <field name="currency_rate_bcv_last_sync" readonly="1"/>
                         </div>
                         <div class="mt8" invisible="not currency_rate_bcv_last_message">
-                            <field name="currency_rate_bcv_last_message" readonly="1"/>
+                            <field name="currency_rate_bcv_last_message" readonly="1" style="white-space: pre-line;"/>
                         </div>
                     </div>
                 </setting>

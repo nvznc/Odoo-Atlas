@@ -9,8 +9,11 @@ Repositorio del proyecto Odoo Atlas.
 
 ## Addons
 
-- `currency_rate_bcv`: tasa oficial BCV.
-- `pos_bcv_multi_currency`: multi-moneda BCV en el POS.
+- `currency_rate_bcv`: tasas oficiales BCV (VEF/USD y EUR).
+- `pos_bcv_multi_currency`: multi-moneda BCV en el POS (VEF).
+- `pos_ve_fiscal`: emisión fiscal venezolana del POS (TFHKA) con puente local;
+  código fuente sincronizado desde la instalación operativa (sin binarios ni
+  configuración con credenciales).
 - `pos_preparation_display_atlas`: pantalla de preparación y estado público de pedidos
   para Odoo 19 Community. Ver el [README del addon](addons/pos_preparation_display_atlas/README.md)
   y la sección 11 de [CAMBIOS.md](CAMBIOS.md#11-módulo-pos-preparation-display-2026-10-23).
@@ -27,6 +30,7 @@ Repositorio del proyecto Odoo Atlas.
 - `product_custom_margin`: margen financiero del producto y cálculo por línea
   de compras/facturas (costo unitario, % de ganancia, precio de venta, IVA y
   precio final, todos editables); actualiza costo en Inventario, precio de venta
-  sin IVA e IVA excluido en Producto para el POS. Ver el
-  [README del addon](addons/product_custom_margin/README.md) y la sección 20 de
-  [CAMBIOS.md](CAMBIOS.md#20-mover-la-columna-de-descuento-al-final-de-la-línea-2026-12-21).
+  sin IVA e IVA excluido en Producto para el POS. Incluye descuento global de
+  compra (porcentaje o monto fijo) en órdenes y facturas de proveedor. Ver el
+  [README del addon](addons/product_custom_margin/README.md) y la sección 21 de
+  [CAMBIOS.md](CAMBIOS.md#21-descuento-global-de-compra-2026-12-21).

@@ -16,6 +16,51 @@
                     invisible="state == 'cancel' or locked"
                 />
             </xpath>
+            <xpath expr="//group[hasclass('oe_subtotal_footer')]/field[@name='tax_totals']" position="before">
+                <group
+                    name="custom_margin_global_discount"
+                    string="Descuento global de compra"
+                    colspan="2"
+                    invisible="state == 'cancel'"
+                >
+                    <field
+                        name="margin_global_discount_type"
+                        readonly="state not in ('draft', 'sent') or locked"
+                    />
+                    <label for="margin_global_discount_value"/>
+                    <div class="o_row">
+                        <field
+                            name="margin_global_discount_value"
+                            readonly="state not in ('draft', 'sent') or locked"
+                        />
+                        <button
+                            name="action_apply_global_discount"
+                            type="object"
+                            string="Aplicar descuento global"
+                            class="btn-secondary"
+                            invisible="state not in ('draft', 'sent') or locked"
+                        />
+                        <button
+                            name="action_remove_global_discount"
+                            type="object"
+                            string="Quitar descuento"
+                            class="btn-link"
+                            invisible="state not in ('draft', 'sent') or locked or not margin_global_discount_applied_value"
+                        />
+                    </div>
+                    <field name="margin_global_discount_amount" readonly="1"/>
+                    <field
+                        name="margin_global_discount_reason"
+                        readonly="state not in ('draft', 'sent') or locked"
+                    />
+                    <field
+                        name="margin_global_discount_is_pending"
+                        invisible="not margin_global_discount_is_pending"
+                    />
+                    <field name="margin_global_discount_applied_type" invisible="1"/>
+                    <field name="margin_global_discount_applied_value" invisible="1"/>
+                </group>
+            </xpath>
             <xpath expr="//sheet/group[1]" position="after">
                 <group
                     name="custom_margin_group"
@@ -62,10 +107,10 @@
                 <field name="margin_final_price_bs" optional="hide"/>
             </xpath>
 
-            <!-- % de descuento visible al final de la línea -->
+            <!-- % de descuento de línea visible al final; el global se controla en totales -->
             <xpath expr="//field[@name='order_line']/list/field[@name='discount']" position="attributes">
                 <attribute name="optional">show</attribute>
-                <attribute name="string">% de descuento</attribute>
+                <attribute name="string">% desc. línea</attribute>
             </xpath>
 
             <!-- Precio unitario e Importe quedan ocultos por defecto y se pueden mostrar con el filtro de campos -->
@@ -106,7 +151,7 @@
                 <field name="margin_tax_amount_usd" optional="show"/>
                 <field name="margin_final_price_usd" optional="show"/>
                 <field name="margin_final_price_bs" optional="hide"/>
-                <field name="discount" optional="show" string="% de descuento"/>
+                <field name="discount" optional="show" string="% desc. línea"/>
             </xpath>
             <xpath expr="//field[@name='price_unit']" position="attributes">
                 <attribute name="optional">hide</attribute>

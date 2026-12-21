@@ -2,7 +2,7 @@ from odoo import Command, _, fields, models
 from odoo.exceptions import UserError
 from odoo.tools import float_compare
 
-from .margin_mixin import AMOUNT_DIGITS
+from .margin_mixin import AMOUNT_DIGITS, GLOBAL_DISCOUNT_TYPES, RATE_DIGITS
 from .product_template import CTX_SYNC
 
 
@@ -68,6 +68,44 @@ class ProductCustomMarginLog(models.Model):
     )
     applied_at = fields.Datetime(string="Aplicado el", default=fields.Datetime.now)
     reverted_at = fields.Datetime(string="Revertido el", readonly=True)
+    applied_by_id = fields.Many2one(
+        "res.users",
+        string="Aplicado por",
+        readonly=True,
+        ondelete="set null",
+    )
+    reverted_by_id = fields.Many2one(
+        "res.users",
+        string="Revertido por",
+        readonly=True,
+        ondelete="set null",
+    )
+    global_discount_type = fields.Selection(
+        selection=GLOBAL_DISCOUNT_TYPES,
+        string="Tipo de descuento global",
+        readonly=True,
+    )
+    global_discount_value = fields.Float(
+        string="Descuento global aplicado",
+        digits=(16, 2),
+        readonly=True,
+    )
+    global_discount_amount = fields.Float(
+        string="Monto del descuento global",
+        digits=AMOUNT_DIGITS,
+        readonly=True,
+    )
+    binance_rate = fields.Float(
+        string="Tasa Binance usada",
+        digits=RATE_DIGITS,
+        readonly=True,
+    )
+    bcv_rate = fields.Float(
+        string="Tasa BCV usada",
+        digits=RATE_DIGITS,
+        readonly=True,
+    )
+    reason = fields.Char(string="Motivo del descuento", readonly=True)
 
     def _current_state_for_log(self):
         """Devuelve el estado actual del producto para la compañía del registro."""
@@ -143,6 +181,7 @@ class ProductCustomMarginLog(models.Model):
                 {
                     "state": "reverted",
                     "reverted_at": fields.Datetime.now(),
+                    "reverted_by_id": self.env.user.id,
                 }
             )
         return True

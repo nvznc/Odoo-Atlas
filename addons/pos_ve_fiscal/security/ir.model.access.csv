@@ -1,0 +1,11 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_pos_fiscal_device_user,pos.fiscal.device POS user,model_pos_fiscal_device,point_of_sale.group_pos_user,1,0,0,0
+access_pos_fiscal_device_manager,pos.fiscal.device fiscal manager,model_pos_fiscal_device,pos_ve_fiscal.group_pos_fiscal_manager,1,1,1,1
+access_pos_fiscal_tax_map_user,pos.fiscal.tax.map POS user,model_pos_fiscal_tax_map,point_of_sale.group_pos_user,1,0,0,0
+access_pos_fiscal_tax_map_manager,pos.fiscal.tax.map fiscal manager,model_pos_fiscal_tax_map,pos_ve_fiscal.group_pos_fiscal_manager,1,1,1,1
+access_pos_fiscal_job_user,pos.fiscal.job POS user,model_pos_fiscal_job,point_of_sale.group_pos_user,1,0,0,0
+access_pos_fiscal_job_manager,pos.fiscal.job fiscal manager,model_pos_fiscal_job,pos_ve_fiscal.group_pos_fiscal_manager,1,1,1,1
+access_pos_fiscal_job_system,pos.fiscal.job system,model_pos_fiscal_job,base.group_system,1,1,1,1
+access_pos_fiscal_job_reconcile_wizard_manager,pos.fiscal.job.reconcile.wizard fiscal manager,model_pos_fiscal_job_reconcile_wizard,pos_ve_fiscal.group_pos_fiscal_manager,1,1,1,1
+access_pos_fiscal_job_reconcile_wizard_system,pos.fiscal.job.reconcile.wizard system,model_pos_fiscal_job_reconcile_wizard,base.group_system,1,1,1,1
+

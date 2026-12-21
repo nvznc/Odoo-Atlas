@@ -1,0 +1,126 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="pos_fiscal_device_view_list" model="ir.ui.view">
+        <field name="name">pos.fiscal.device.list</field>
+        <field name="model">pos.fiscal.device</field>
+        <field name="arch" type="xml">
+            <list string="Impresoras fiscales" multi_edit="1">
+                <field name="name"/>
+                <field name="company_id" groups="base.group_multi_company"/>
+                <field name="model"/>
+                <field name="serial_number"/>
+                <field name="serial_port"/>
+                <field name="commissioned"/>
+                <field name="flag_50_state"/>
+                <field name="active"/>
+            </list>
+        </field>
+    </record>
+
+    <record id="pos_fiscal_device_view_form" model="ir.ui.view">
+        <field name="name">pos.fiscal.device.form</field>
+        <field name="model">pos.fiscal.device</field>
+        <field name="arch" type="xml">
+            <form string="Impresora fiscal TFHKA">
+                <header>
+                    <button name="action_check_bridge" type="object"
+                            string="Probar puente (no imprime)" class="btn-secondary"
+                            groups="pos_ve_fiscal.group_pos_fiscal_manager"/>
+                    <button name="action_check_fiscal_status" type="object"
+                            string="Consultar estado/modelo (ENQ/SV, no imprime)" class="btn-secondary"
+                            groups="pos_ve_fiscal.group_pos_fiscal_manager"/>
+                    <field name="active" widget="boolean_toggle"/>
+                    <field name="commissioned" widget="boolean_toggle"/>
+                </header>
+                <sheet>
+                    <div class="oe_title">
+                        <label for="name"/>
+                        <h1><field name="name" placeholder="HKA-80 Caja principal"/></h1>
+                    </div>
+                    <group>
+                        <group string="Identificación">
+                            <field name="company_id" groups="base.group_multi_company"/>
+                            <field name="model"/>
+                            <field name="serial_number"/>
+                            <field name="machine_registration"/>
+                        </group>
+                        <group string="Comunicación">
+                            <field name="serial_port"/>
+                            <field name="baudrate" readonly="1"/>
+                            <field name="data_bits" readonly="1"/>
+                            <field name="parity" readonly="1"/>
+                            <field name="stop_bits" readonly="1"/>
+                            <field name="rts_cts"/>
+                            <field name="timeout_seconds"/>
+                        </group>
+                    </group>
+                    <group>
+                        <group string="Puente local Windows">
+                            <field name="bridge_url"/>
+                            <field name="bridge_token" password="True"/>
+                        </group>
+                        <group string="Impresora térmica no fiscal">
+                            <field name="thermal_printer_name"/>
+                            <field name="thermal_paper_width"/>
+                            <field name="thermal_auto_cut"/>
+                        </group>
+                    </group>
+                    <group string="Parámetros TFHKA verificados">
+                        <field name="flag_21"/>
+                        <field name="flag_63"/>
+                        <field name="flag_50_state"/>
+                        <field name="igtf_enabled"/>
+                        <field name="igtf_rate"
+                               invisible="not igtf_enabled"
+                               required="igtf_enabled"/>
+                        <field name="reconciliation_tolerance"/>
+                    </group>
+                    <notebook>
+                        <page string="Mapeo de impuestos">
+                            <field name="tax_map_ids">
+                                <list editable="bottom">
+                                    <field name="tax_id"/>
+                                    <field name="fiscal_slot"/>
+                                    <field name="fiscal_rate"/>
+                                    <field name="tax_mode"/>
+                                    <field name="company_id" column_invisible="1"/>
+                                </list>
+                            </field>
+                        </page>
+                        <page string="Advertencias">
+                            <div class="alert alert-warning" role="alert">
+                                Esta configuración no programa tasas ni flags en la
+                                impresora. Verifique físicamente modelo, firmware,
+                                tasas, Flag 21, Flag 50 y Flag 63 antes de habilitarla.
+                                HKA-112 no documenta medios de pago de divisa 20–24.
+                            </div>
+                            <div class="alert alert-info" role="alert">
+                                El puente se inicia en simulación. Para producción,
+                                configure explícitamente el token, COM permitido y
+                                habilitación de operaciones en su archivo local.
+                            </div>
+                        </page>
+                    </notebook>
+                </sheet>
+            </form>
+        </field>
+    </record>
+
+    <record id="pos_fiscal_device_action" model="ir.actions.act_window">
+        <field name="name">Impresoras fiscales</field>
+        <field name="res_model">pos.fiscal.device</field>
+        <field name="view_mode">list,form</field>
+    </record>
+
+    <menuitem id="menu_pos_fiscal_root"
+              name="Fiscal Venezuela"
+              parent="point_of_sale.menu_point_root"
+              sequence="80"
+              groups="pos_ve_fiscal.group_pos_fiscal_manager"/>
+    <menuitem id="menu_pos_fiscal_devices"
+              name="Impresoras"
+              parent="menu_pos_fiscal_root"
+              action="pos_fiscal_device_action"
+              sequence="10"/>
+</odoo>
+

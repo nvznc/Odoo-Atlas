@@ -11,15 +11,15 @@ class TestPosBcv(TransactionCase):
     def setUpClass(cls):
         super().setUpClass()
         cls.usd = cls.env["res.currency"].search([("name", "=", "USD")], limit=1)
-        cls.ves = (
+        cls.vef = (
             cls.env["res.currency"]
             .with_context(active_test=False)
-            .search([("name", "=", "VES")], limit=1)
+            .search([("name", "=", "VEF")], limit=1)
         )
-        if not cls.usd or not cls.ves:
-            raise unittest.SkipTest("Se requieren las monedas USD y VES para las pruebas POS BCV.")
-        if not cls.ves.active:
-            cls.ves.active = True
+        if not cls.usd or not cls.vef:
+            raise unittest.SkipTest("Se requieren las monedas USD y VEF para las pruebas POS BCV.")
+        if not cls.vef.active:
+            cls.vef.active = True
         if cls.env.company.currency_id != cls.usd:
             cls.env.company.currency_id = cls.usd
 
@@ -30,7 +30,7 @@ class TestPosBcv(TransactionCase):
         self.rate = self.env["res.currency.rate"].search(
             [
                 ("name", "=", self.today),
-                ("currency_id", "=", self.ves.id),
+                ("currency_id", "=", self.vef.id),
                 ("company_id", "=", self.company.root_id.id),
             ],
             limit=1,
@@ -41,7 +41,7 @@ class TestPosBcv(TransactionCase):
             self.rate = self.env["res.currency.rate"].create(
                 {
                     "name": self.today,
-                    "currency_id": self.ves.id,
+                    "currency_id": self.vef.id,
                     "company_id": self.company.root_id.id,
                     "company_rate": 884.75,
                     "source": "bcv",
@@ -57,7 +57,7 @@ class TestPosBcv(TransactionCase):
                 "code": "CSHT",
                 "type": "cash",
                 "company_id": self.company.id,
-                "currency_id": self.ves.id,
+                "currency_id": self.vef.id,
                 "default_account_id": self.base_journal.default_account_id.id,
                 "loss_account_id": self.base_journal.loss_account_id.id,
                 "profit_account_id": self.base_journal.profit_account_id.id,
@@ -67,13 +67,13 @@ class TestPosBcv(TransactionCase):
             {
                 "name": "Efectivo Bs Test",
                 "journal_id": self.journal.id,
-                "currency_id": self.ves.id,
+                "currency_id": self.vef.id,
             }
         )
         self.card_method = self.env["pos.payment.method"].create(
             {
                 "name": "Tarjeta Bs Test",
-                "currency_id": self.ves.id,
+                "currency_id": self.vef.id,
             }
         )
         self.config.payment_method_ids = [
@@ -91,7 +91,7 @@ class TestPosBcv(TransactionCase):
         self.assertEqual(data["source"], "bcv")
         self.assertAlmostEqual(self.session.bcv_rate, 884.75, places=6)
 
-    def test_payment_in_ves(self):
+    def test_payment_in_vef(self):
         order = self.env["pos.order"].create(
             {
                 "session_id": self.session.id,
@@ -106,7 +106,7 @@ class TestPosBcv(TransactionCase):
                 "pos_order_id": order.id,
                 "payment_method_id": self.method.id,
                 "amount": 10.0,
-                "payment_currency_id": self.ves.id,
+                "payment_currency_id": self.vef.id,
             }
         )
         self.assertAlmostEqual(payment.payment_rate, 884.75, places=6)
@@ -115,7 +115,7 @@ class TestPosBcv(TransactionCase):
         self.assertAlmostEqual(order.bcv_amount_total, 16810.25, places=2)
         self.assertAlmostEqual(order.bcv_payment_amount, 8847.50, places=2)
 
-    def test_non_cash_ves_payment_uses_order_rate(self):
+    def test_non_cash_vef_payment_uses_order_rate(self):
         order = self.env["pos.order"].create(
             {
                 "session_id": self.session.id,
@@ -130,7 +130,7 @@ class TestPosBcv(TransactionCase):
                 "pos_order_id": order.id,
                 "payment_method_id": self.card_method.id,
                 "amount": 10.0,
-                "payment_currency_id": self.ves.id,
+                "payment_currency_id": self.vef.id,
                 "payment_rate": 1.0,
                 "payment_amount": 10.0,
             }
@@ -138,7 +138,7 @@ class TestPosBcv(TransactionCase):
         self.assertAlmostEqual(payment.payment_rate, 884.75, places=6)
         self.assertAlmostEqual(payment.payment_amount, 8847.50, places=2)
 
-    def test_non_cash_ves_payment_keeps_exact_bs_amount(self):
+    def test_non_cash_vef_payment_keeps_exact_bs_amount(self):
         order = self.env["pos.order"].create(
             {
                 "session_id": self.session.id,
@@ -153,7 +153,7 @@ class TestPosBcv(TransactionCase):
                 "pos_order_id": order.id,
                 "payment_method_id": self.card_method.id,
                 "amount": 10.0,
-                "payment_currency_id": self.ves.id,
+                "payment_currency_id": self.vef.id,
                 "payment_rate": 884.75,
                 "payment_amount": 8847.50,
             }
@@ -178,7 +178,7 @@ class TestPosBcv(TransactionCase):
                 "pos_order_id": order.id,
                 "payment_method_id": self.card_method.id,
                 "amount": 10.0,
-                "payment_currency_id": self.ves.id,
+                "payment_currency_id": self.vef.id,
             }
         )
         data = self.env["report.point_of_sale.report_saledetails"].get_sale_details(
@@ -209,7 +209,7 @@ class TestPosBcv(TransactionCase):
                 "code": "CSHV",
                 "type": "cash",
                 "company_id": self.company.id,
-                "currency_id": self.ves.id,
+                "currency_id": self.vef.id,
                 "default_account_id": self.base_journal.default_account_id.id,
                 "loss_account_id": self.base_journal.loss_account_id.id,
                 "profit_account_id": self.base_journal.profit_account_id.id,
@@ -226,7 +226,7 @@ class TestPosBcv(TransactionCase):
             {
                 "name": "Efectivo Bs Cierre Test",
                 "journal_id": bcv_journal.id,
-                "currency_id": self.ves.id,
+                "currency_id": self.vef.id,
             }
         )
         config = self.env["pos.config"].create({"name": "BCV Closing Test"})
@@ -259,7 +259,7 @@ class TestPosBcv(TransactionCase):
                 "pos_order_id": orders[1].id,
                 "payment_method_id": bcv_method.id,
                 "amount": 10.0,
-                "payment_currency_id": self.ves.id,
+                "payment_currency_id": self.vef.id,
             }
         )
         self.env["pos.payment"].create(
@@ -267,7 +267,7 @@ class TestPosBcv(TransactionCase):
                 "pos_order_id": orders[2].id,
                 "payment_method_id": self.card_method.id,
                 "amount": 10.0,
-                "payment_currency_id": self.ves.id,
+                "payment_currency_id": self.vef.id,
             }
         )
 
@@ -281,29 +281,29 @@ class TestPosBcv(TransactionCase):
 
         bcv_cash = data["bcv_cash_details"]
         self.assertEqual(bcv_cash["id"], bcv_method.id)
-        self.assertEqual(bcv_cash["currency_id"], self.ves.id)
+        self.assertEqual(bcv_cash["currency_id"], self.vef.id)
         self.assertAlmostEqual(bcv_cash["opening"], 1000.0, places=2)
         self.assertAlmostEqual(bcv_cash["payment_amount"], 8847.50, places=2)
         self.assertAlmostEqual(bcv_cash["amount"], 9847.50, places=2)
 
         non_cash = {row["id"]: row for row in data["non_cash_payment_methods"]}
         self.assertIn(self.card_method.id, non_cash)
-        self.assertEqual(non_cash[self.card_method.id]["currency_id"], self.ves.id)
+        self.assertEqual(non_cash[self.card_method.id]["currency_id"], self.vef.id)
         self.assertAlmostEqual(non_cash[self.card_method.id]["amount"], 8847.50, places=2)
 
     def test_core_currency_checks_are_preserved(self):
         usd_pricelist = self.env["product.pricelist"].create(
             {"name": "USD Test", "currency_id": self.usd.id}
         )
-        ves_pricelist = self.env["product.pricelist"].create(
-            {"name": "VES Test", "currency_id": self.ves.id}
+        vef_pricelist = self.env["product.pricelist"].create(
+            {"name": "VEF Test", "currency_id": self.vef.id}
         )
         with self.assertRaises(ValidationError):
             self.config.write(
                 {
                     "use_pricelist": True,
                     "pricelist_id": usd_pricelist.id,
-                    "available_pricelist_ids": [(6, 0, [ves_pricelist.id])],
+                    "available_pricelist_ids": [(6, 0, [vef_pricelist.id])],
                 }
             )
 
@@ -322,7 +322,7 @@ class TestPosBcv(TransactionCase):
                 "pos_order_id": order.id,
                 "payment_method_id": self.method.id,
                 "amount": 10.0,
-                "payment_currency_id": self.ves.id,
+                "payment_currency_id": self.vef.id,
             }
         )
         with self.assertRaises(ValidationError):
@@ -331,6 +331,6 @@ class TestPosBcv(TransactionCase):
                     "pos_order_id": order.id,
                     "payment_method_id": self.method.id,
                     "amount": 9.0,
-                    "payment_currency_id": self.ves.id,
+                    "payment_currency_id": self.vef.id,
                 }
             )

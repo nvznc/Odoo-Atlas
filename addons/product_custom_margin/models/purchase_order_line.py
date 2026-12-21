@@ -1,6 +1,6 @@
 from odoo import api, fields, models
 
-from .margin_mixin import AMOUNT_DIGITS
+from .margin_mixin import AMOUNT_DIGITS, CTX_GLOBAL_SYNC
 
 CTX_LINE_SYNC = "product_custom_margin_line_sync"
 TRIGGER_FIELDS = frozenset(
@@ -33,6 +33,11 @@ class PurchaseOrderLine(models.Model):
         """Compañía de la orden de compra."""
         self.ensure_one()
         return self.order_id.company_id or self.env.company
+
+    def _margin_global_discount_applicable(self):
+        """La línea de compra es elegible si es de producto y no es sección/nota."""
+        self.ensure_one()
+        return bool(not self.display_type and self.product_id)
 
     def _margin_get_rates(self):
         """Tasas Binance y BCV de la cabecera de la orden."""
@@ -82,7 +87,7 @@ class PurchaseOrderLine(models.Model):
             )
 
     def _prepare_account_move_line(self, move=False):
-        """Traslada costo, ganancia e IVA de la línea de compra a la factura."""
+        """Traslada costo, ganancia, IVA y descuento global a la factura."""
         res = super()._prepare_account_move_line(move=move)
         if not self.display_type and self.product_id:
             res.update(
@@ -90,6 +95,10 @@ class PurchaseOrderLine(models.Model):
                     "margin_unit_cost_usd": self.margin_unit_cost_usd,
                     "margin_gain_percent": self.margin_gain_percent,
                     "margin_tax_percent": self.margin_tax_percent,
+                    "margin_global_discount_original": self.margin_global_discount_original,
+                    "margin_global_discount_applied_percent": (
+                        self.margin_global_discount_applied_percent
+                    ),
                 }
             )
         return res
@@ -180,5 +189,7 @@ class PurchaseOrderLine(models.Model):
         res = super().write(vals)
         if self.env.context.get(CTX_LINE_SYNC):
             return res
+        if not self.env.context.get(CTX_GLOBAL_SYNC):
+            self._margin_reapply_global_discount_if_needed(vals)
         self._margin_after_write(vals, TRIGGER_FIELDS, product_changed)
         return res

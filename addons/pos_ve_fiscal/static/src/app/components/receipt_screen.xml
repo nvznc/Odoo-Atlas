@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <t t-inherit="point_of_sale.ReceiptScreen" t-inherit-mode="extension">
+        <xpath expr="//div[contains(@class, 'receipt-options')]" position="attributes">
+            <attribute name="t-if">!currentOrder.veFiscalOutput</attribute>
+        </xpath>
+        <xpath expr="//div[contains(@class, 'receipt-options')]" position="after">
+            <div t-if="currentOrder.veFiscalOutput" class="receipt-options ve-fiscal-output-status d-flex flex-column gap-2">
+                <div class="alert alert-info" role="status">
+                    <strong t-if="currentOrder.veFiscalOutput === 'fiscal'">Factura fiscal TFHKA</strong>
+                    <strong t-else="">Ticket no fiscal Xprinter</strong>
+                    <div>Estado: <t t-esc="currentOrder.veFiscalStatus"/></div>
+                    <div t-if="currentOrder.veFiscalNumber">
+                        Número fiscal: <t t-esc="currentOrder.veFiscalNumber"/>
+                    </div>
+                    <div t-if="currentOrder.veFiscalSimulation" class="text-warning">
+                        SIMULACIÓN: no se emitió ni imprimió ningún documento.
+                    </div>
+                    <div t-if="currentOrder.veFiscalError" class="text-danger">
+                        <t t-esc="currentOrder.veFiscalError"/>
+                    </div>
+                </div>
+                <div class="d-flex gap-2"
+                     t-if="currentOrder.veFiscalStatus === 'unknown' || currentOrder.veFiscalStatus === 'queued' || currentOrder.veFiscalStatus === 'sending' || currentOrder.veFiscalStatus === 'failed'">
+                    <button class="btn btn-secondary btn-lg w-100"
+                            t-on-click="reconcileFiscalOutput">
+                        <i class="fa fa-refresh me-1"/> Reconciliar
+                    </button>
+                    <button t-if="currentOrder.veFiscalStatus === 'failed' &amp;&amp; currentOrder.veFiscalSafeToRetry"
+                            class="btn btn-warning btn-lg w-100"
+                            t-on-click="retryFiscalOutput">
+                        <i class="fa fa-repeat me-1"/> Reintentar si es seguro
+                    </button>
+                </div>
+                <div class="text-muted">
+                    No vuelva a emitir si el estado es desconocido; reconcilie primero con la impresora.
+                </div>
+            </div>
+        </xpath>
+    </t>
+</templates>
+

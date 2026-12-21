@@ -15,7 +15,7 @@ patch(PosPayment.prototype, {
         );
     },
     get paymentRate() {
-        if (this.isVes()) {
+        if (this.isVef()) {
             const orderRate = Number(this.pos_order_id?.bcvRate) || 0;
             if (orderRate > 0) {
                 return orderRate;
@@ -30,7 +30,7 @@ patch(PosPayment.prototype, {
         return this.pos_order_id?.currency_rate || 1;
     },
     get paymentAmount() {
-        if (this.isVes()) {
+        if (this.isVef()) {
             const storedRate = Number(this.payment_rate) || 0;
             if (
                 this.payment_amount !== undefined &&
@@ -49,7 +49,7 @@ patch(PosPayment.prototype, {
         }
         return this.getAmount() * this.paymentRate;
     },
-    isVes() {
+    isVef() {
         const bcvCurrency = this.pos_order_id?.bcvCurrency;
         if (!bcvCurrency) {
             return false;
@@ -59,7 +59,7 @@ patch(PosPayment.prototype, {
         );
     },
     isBcv() {
-        return this.isVes();
+        return this.isVef();
     },
     get formattedPaymentAmount() {
         return this.paymentCurrency
