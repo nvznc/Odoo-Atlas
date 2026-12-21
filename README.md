@@ -32,5 +32,5 @@ Repositorio del proyecto Odoo Atlas.
   precio final, todos editables); actualiza costo en Inventario, precio de venta
   sin IVA e IVA excluido en Producto para el POS. Incluye descuento global de
   compra (porcentaje o monto fijo) en órdenes y facturas de proveedor. Ver el
-  [README del addon](addons/product_custom_margin/README.md) y la sección 21 de
-  [CAMBIOS.md](CAMBIOS.md#21-descuento-global-de-compra-2026-12-21).
+  [README del addon](addons/product_custom_margin/README.md) y la sección 23 de
+  [CAMBIOS.md](CAMBIOS.md#23-ajuste-visual-del-bloque-de-descuento-global-2026-12-21).

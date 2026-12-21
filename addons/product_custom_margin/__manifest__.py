@@ -1,6 +1,6 @@
 {
     "name": "Custom Margin - Compras, Inventario y POS (Venezuela)",
-    "version": "19.0.6.0.0",
+    "version": "19.0.6.0.1",
     "category": "Purchases/Purchases",
     "summary": "Costo editable y cálculo por línea de ganancia, precio de venta, IVA "
     "y precio final; descuento de línea y descuento global de compra.",

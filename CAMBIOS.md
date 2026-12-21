@@ -1779,3 +1779,36 @@ global de factura), integrada con `product_custom_margin`.
   resto del repositorio mantiene las reglas de Ruff.
 - Ruff check y format check sobre los addons sincronizados: OK.
 - No se modificó la copia operativa `C:\odoo\addons` ni las bases de datos.
+
+---
+
+## 23. Ajuste visual del bloque de descuento global (2026-12-21)
+
+Corrección de interfaz solicitada: el bloque **Descuento global de compra**
+quedaba comprimido en la columna derecha junto al monto total y las etiquetas se
+partían en varias líneas.
+
+### 23.1 Cambio realizado (versión `19.0.6.0.1`)
+
+- En la orden de compra, el bloque se movió al lado izquierdo del pie de
+  totales, dentro de la columna de términos y condiciones y enfrente del monto
+  total.
+- En la factura de proveedor, el bloque se movió al lado izquierdo del bloque de
+  totales de la pestaña de líneas, antes de las condiciones.
+- Se mantienen todos los campos, botones, validaciones y comportamientos; solo
+  cambia la ubicación en las vistas.
+
+### 23.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_margin_test`: upgrade a `19.0.6.0.1` y
+  `--test-tags /product_custom_margin`: **74 pruebas, 0 fallos, 0 errores**.
+- Las pruebas de vistas compiladas siguen encontrando los campos y botones del
+  descuento global en `purchase.order` y `account.move`.
+- Ruff check, Ruff format check, XML y compileall: OK.
+- CI de GitHub se ejecuta al publicar este cambio.
+
+### 23.3 Archivos modificados
+
+- `views/purchase_views.xml`, `views/account_move_views.xml`.
+- `__manifest__.py`: versión `19.0.6.0.1`.
+- `README.md` del addon, `README.md` raíz y `CAMBIOS.md`.

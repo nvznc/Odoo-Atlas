@@ -9,7 +9,7 @@ editables y con recálculo automático.
 | Elemento | Valor |
 |---|---|
 | Nombre técnico | `product_custom_margin` |
-| Versión | `19.0.6.0.0` |
+| Versión | `19.0.6.0.1` |
 | Licencia | LGPL-3 |
 | Dependencias | `product`, `purchase`, `purchase_stock` |
 | Dependencias opcionales | `currency_rate_bcv`, `pos_bcv_multi_currency`, `pos_ve_fiscal` (no son necesarias para instalar) |
@@ -119,10 +119,10 @@ calcula con la ganancia indicada.
 
 * Disponible en la **orden de compra** (borrador/enviada) y en la **factura de
   proveedor** (borrador). No aplica a notas de crédito ni a facturas de cliente.
-* En la zona de totales se captura **Tipo de descuento global** (Porcentaje o
-  Monto fijo) y **Descuento global**, con botones **Aplicar descuento global** y
-  **Quitar descuento**. El monto fijo se expresa en la moneda del documento y
-  **antes de IVA**.
+* En el lado izquierdo del pie de totales (enfrente del monto total) se captura
+  **Tipo de descuento global** (Porcentaje o Monto fijo) y **Descuento global**,
+  con botones **Aplicar descuento global** y **Quitar descuento**. El monto fijo
+  se expresa en la moneda del documento y **antes de IVA**.
 * Al aplicar se materializa en el campo `discount` de cada línea de producto:
   * Se combina de forma **multiplicativa** con el descuento de línea:
     `efectivo = 100 × (1 − (1 − d_línea/100) × (1 − g/100))`.
@@ -180,7 +180,8 @@ Solo quedan en la cabecera las tasas generales del documento:
   `res.currency.rate`; editable y con botón **Recargar BCV**.
 * Fecha y origen de la tasa BCV (`BCV` o `Manual`).
 * **Descuento global de compra**: tipo (porcentaje/monto fijo), valor, monto
-  estimado, motivo opcional y botones Aplicar/Quitar en la zona de totales.
+  estimado, motivo opcional y botones Aplicar/Quitar en el lado izquierdo del
+  pie de totales, enfrente del monto total.
 
 El campo general de ganancia (%) de la cabecera fue eliminado: la ganancia vive
 en cada línea de producto.
