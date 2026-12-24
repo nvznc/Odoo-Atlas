@@ -36,7 +36,10 @@ patch(ReceiptScreen.prototype, {
             } catch (error) {
                 this.dialog.add(AlertDialog, {
                     title: _t("Error de conciliación"),
-                    body: error?.message || _t("No se pudo consultar el trabajo."),
+                    body:
+                        error?.data?.message ||
+                        error?.message ||
+                        _t("No se pudo consultar el trabajo."),
                 });
             }
         };
@@ -51,7 +54,10 @@ patch(ReceiptScreen.prototype, {
             } catch (error) {
                 this.dialog.add(AlertDialog, {
                     title: _t("No se pudo reintentar"),
-                    body: error?.message || _t("El trabajo no está marcado como seguro para reintentar."),
+                    body:
+                        error?.data?.message ||
+                        error?.message ||
+                        _t("El trabajo no está marcado como seguro para reintentar."),
                 });
             }
         };

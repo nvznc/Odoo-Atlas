@@ -34,14 +34,20 @@ para registrar el servicio y la regla de firewall.
    `PosVeFiscalBridge.exe`, `config.example.json`, `install_bridge.ps1` y
    `run_bridge.ps1` (la carpeta `windows/src` solo hace falta para desarrollar
    o recompilar).
-2. Editar `config.json` (si no existe, el instalador lo crea desde
-   `config.example.json`):
+2. Copiar `config.example.json` a `config.json` dentro de la carpeta de la
+   estación y editar:
    - `allowed_com_ports`: agregar el puerto COM real, por ejemplo `["COM3"]`.
-   - `allowed_windows_printers`: nombre exacto de la cola Xprinter, por
-     ejemplo `["Xprinter XP-80C"]`.
+   - `allowed_windows_printers`: nombre de la cola Xprinter que muestra
+     `Get-Printer` en la estación, por ejemplo `["Xprinter XP-80C"]`.
    - `host` y `allowed_clients` según el modo (loopback o LAN).
    - Mantener inicialmente `simulation_mode: true`,
      `allow_fiscal_operations: false` y `allow_thermal_printing: false`.
+
+   Si el servicio se ejecuta como `LocalSystem`, la cola Xprinter debe estar
+   instalada para toda la PC (no solo para el usuario que inicia sesión) y el
+   servicio Print Spooler debe estar activo. Para 80 mm usar
+   `thermal_paper_width = 80` en el perfil de Odoo y confirmar que el driver
+   acepta trabajos `RAW`.
 3. Abrir PowerShell como administrador en la carpeta y ejecutar:
 
    ```powershell
@@ -86,9 +92,13 @@ para registrar el servicio y la regla de firewall.
 Tras validar cableado, COM, modelo, firmware, tasas y configuración de la
 impresora, el responsable de la empresa debe editar `config.json` y cambiar
 explícitamente `simulation_mode: false`, `allow_fiscal_operations` y/o
-`allow_thermal_printing` según corresponda, y reiniciar el servicio. No se debe
-activar una factura fiscal de prueba en una máquina productiva. Antes de usar
-Reporte Z, confirmar el flujo de cierre y el permiso del gerente.
+`allow_thermal_printing` según corresponda, y reiniciar el servicio. Para
+habilitar ambos documentos en la misma estación, `allow_thermal_printing` debe
+ser `true` y la cola debe figurar en `allowed_windows_printers`; en Odoo el
+mismo perfil debe tener `thermal_printer_name`, ancho `80 mm` y la compañía
+debe permitir el ticket no fiscal. No se debe activar una factura fiscal de
+prueba en una máquina productiva. Antes de usar Reporte Z, confirmar el flujo
+de cierre y el permiso del gerente.
 
 ## Configuración (`config.json`)
 
@@ -102,8 +112,8 @@ Reporte Z, confirmar el flujo de cierre y el permiso del gerente.
 | `allow_fiscal_operations` | Habilita facturas y reportes X/Z reales. |
 | `allow_thermal_printing` | Habilita tickets no fiscales en la cola Windows. |
 | `allowed_com_ports` | Lista de puertos COM permitidos, p. ej. `["COM3"]`. |
-| `allowed_windows_printers` | Nombres exactos de colas Windows permitidas. |
-| `allowed_clients` | IPs IPv4 de los clientes HTTP permitidos (la IP del servidor Odoo). Vacío = solo loopback. |
+| `allowed_windows_printers` | Nombres de colas Windows permitidas para tickets térmicos; se ignoran mayúsculas/minúsculas y espacios en los extremos. |
+| `allowed_clients` | IPs IPv4 de los clientes HTTP permitidos (la IP del servidor Odoo). Vacío solo es válido si `host` es loopback. |
 | `allowed_hosts` | Opcional: nombres de `Host` adicionales (además de IPs literales y localhost). |
 
 La cola de trabajos (`bridge_jobs.json`) se escribe de forma atómica

@@ -22,6 +22,7 @@ patch(OrderPaymentValidation.prototype, {
             options.push({
                 id: "fiscal",
                 label: _t("Factura fiscal TFHKA"),
+                description: _t("Emite la factura fiscal en la impresora TFHKA."),
                 isSelected: this.order.veFiscalOutput === "fiscal",
                 item: "fiscal",
             });
@@ -29,7 +30,8 @@ patch(OrderPaymentValidation.prototype, {
         if (config.ve_allow_thermal_ticket && config.ve_thermal_ready) {
             options.push({
                 id: "thermal",
-                label: _t("Ticket no fiscal Xprinter"),
+                label: _t("Ticket no fiscal (impresora térmica)"),
+                description: _t("No sustituye la factura fiscal."),
                 isSelected: this.order.veFiscalOutput === "thermal",
                 item: "thermal",
             });
@@ -44,14 +46,17 @@ patch(OrderPaymentValidation.prototype, {
             return false;
         }
 
-        const output = await makeAwaitable(this.pos.dialog, SelectionPopup, {
-            title: _t("Seleccione el documento de salida"),
-            list: options,
-        });
-        if (!output) {
-            return false;
+        const offeredOutputs = options.map((option) => option.item);
+        let output = this.order.veFiscalOutput;
+        if (!offeredOutputs.includes(output)) {
+            output = await makeAwaitable(this.pos.dialog, SelectionPopup, {
+                title: _t("Seleccione el documento de salida"),
+                list: options,
+            });
+            if (!output) {
+                return false;
+            }
         }
-        this.order.setVeFiscalOutput(output);
 
         try {
             const bridgeMode = await this.pos.data.call(
@@ -199,6 +204,9 @@ patch(OrderPaymentValidation.prototype, {
             }
         }
 
+        // Persist a popup selection only after all checks pass. A choice made
+        // directly on PaymentScreen is already stored on the order.
+        this.order.setVeFiscalOutput(output);
         return true;
     },
 
@@ -225,31 +233,35 @@ patch(OrderPaymentValidation.prototype, {
                 [[order.id]]
             );
             order.setVeFiscalResult(jobResult);
-            if (jobResult?.state === "unknown" || jobResult?.state === "failed") {
-                this.pos.dialog.add(AlertDialog, {
-                    title: _t("Resultado de impresión pendiente"),
-                    body:
-                        jobResult.error ||
-                        _t("Revise y reconcilie el trabajo antes de intentar otra emisión."),
-                });
-            } else if (jobResult?.simulation) {
+            if (jobResult?.simulation) {
                 this.pos.dialog.add(AlertDialog, {
                     title: _t("Modo simulación"),
                     body: _t(
                         "El puente está en simulación. No se emitió factura ni se imprimió ticket."
                     ),
                 });
+            } else if (jobResult?.state === "unknown" || jobResult?.state === "failed") {
+                this.pos.dialog.add(AlertDialog, {
+                    title: _t("Resultado de impresión pendiente"),
+                    body:
+                        jobResult.error ||
+                        _t("Revise y reconcilie el trabajo antes de intentar otra emisión."),
+                });
             }
         } catch (error) {
+            const errorMessage =
+                error?.data?.message ||
+                error?.message ||
+                _t("No se pudo confirmar la salida seleccionada.");
             order.setVeFiscalResult({
                 state: "failed",
-                error: error?.message || _t("No se pudo confirmar la salida seleccionada."),
-                safe_to_retry: true,
+                error: errorMessage,
+                safe_to_retry: false,
             });
             this.pos.dialog.add(AlertDialog, {
                 title: _t("No se pudo confirmar la salida"),
                 body:
-                    error?.message ||
+                    errorMessage ||
                     _t(
                         "No reintente a ciegas. Consulte el estado del trabajo antes de emitir de nuevo."
                     ),

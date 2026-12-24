@@ -58,6 +58,7 @@ patch(ControlButtons.prototype, {
             this.dialog.add(AlertDialog, {
                 title: _t("No se pudo ejecutar el reporte"),
                 body:
+                    error?.data?.message ||
                     error?.message ||
                     _t("Revise el estado de la impresora antes de intentar de nuevo."),
             });

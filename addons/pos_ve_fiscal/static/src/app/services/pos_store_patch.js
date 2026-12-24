@@ -3,7 +3,7 @@ import { patch } from "@web/core/utils/patch";
 
 patch(PosStore.prototype, {
     async printReceipt() {
-        const order = arguments[0]?.order;
+        const order = arguments[0]?.order ?? this.getOrder();
         if (order?.veFiscalOutput) {
             // The order has its own fiscal/thermal job. Do not send a second,
             // ordinary POS receipt to another printer.

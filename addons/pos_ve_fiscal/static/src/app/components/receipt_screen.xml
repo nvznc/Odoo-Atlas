@@ -8,7 +8,7 @@
             <div t-if="currentOrder.veFiscalOutput" class="receipt-options ve-fiscal-output-status d-flex flex-column gap-2">
                 <div class="alert alert-info" role="status">
                     <strong t-if="currentOrder.veFiscalOutput === 'fiscal'">Factura fiscal TFHKA</strong>
-                    <strong t-else="">Ticket no fiscal Xprinter</strong>
+                    <strong t-else="">Ticket no fiscal (impresora térmica)</strong>
                     <div>Estado: <t t-esc="currentOrder.veFiscalStatus"/></div>
                     <div t-if="currentOrder.veFiscalNumber">
                         Número fiscal: <t t-esc="currentOrder.veFiscalNumber"/>

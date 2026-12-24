@@ -72,6 +72,7 @@ class PosConfig(models.Model):
     @api.depends(
         "company_id.ve_fiscal_allow_thermal_ticket",
         "ve_fiscal_device_id",
+        "ve_fiscal_device_id.active",
         "ve_fiscal_device_id.thermal_printer_name",
         "ve_fiscal_device_id.bridge_token",
     )
@@ -80,6 +81,7 @@ class PosConfig(models.Model):
             config.ve_thermal_ready = bool(
                 config.company_id.ve_fiscal_allow_thermal_ticket
                 and config.ve_fiscal_device_id
+                and config.ve_fiscal_device_id.active
                 and config.ve_fiscal_device_id.thermal_printer_name
                 and config.ve_fiscal_device_id.sudo().bridge_token
             )

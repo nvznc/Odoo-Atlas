@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Text;
 
 namespace PosVeFiscalBridge
@@ -16,7 +17,9 @@ namespace PosVeFiscalBridge
             }
             int width = paperWidth == 80 ? 48 : 32;
             List<byte> output = new List<byte>();
-            output.AddRange(new byte[] { 0x1B, 0x40 });
+            // ESC @ resets the printer; ESC t 2 selects the PC850 code page
+            // matching TfhkaProtocol.Cp850Encoding used for the receipt text.
+            output.AddRange(new byte[] { 0x1B, 0x40, 0x1B, 0x74, 0x02 });
 
             Action<string> line = delegate(string text)
             {
@@ -128,7 +131,15 @@ namespace PosVeFiscalBridge
             }
 
             object changeVes = Json.Get(payload, "change_ves");
-            if (Json.Truthy(changeVes) && Json.PyStr(changeVes) != "0")
+            decimal changeValue;
+            bool hasChange = changeVes != null &&
+                decimal.TryParse(
+                    Json.PyStr(changeVes),
+                    NumberStyles.Float,
+                    CultureInfo.InvariantCulture,
+                    out changeValue) &&
+                changeValue != 0m;
+            if (hasChange)
             {
                 line("CAMBIO: USD " + Json.PyStr(Json.Get(payload, "change_usd", "0")));
                 line("    Bs " + Json.PyStr(changeVes));
@@ -227,14 +238,14 @@ namespace PosVeFiscalBridge
                 if (chunks.Count > 0 && chunks[chunks.Count - 1].Length > width)
                 {
                     int spaceLeft = width - currentLength;
-                    if (spaceLeft < 1)
+                    if (spaceLeft > 0)
                     {
-                        spaceLeft = 1;
+                        string chunk = chunks[chunks.Count - 1];
+                        int take = Math.Min(spaceLeft, chunk.Length);
+                        current.Add(chunk.Substring(0, take));
+                        chunks[chunks.Count - 1] = chunk.Substring(take);
+                        currentLength += take;
                     }
-                    string chunk = chunks[chunks.Count - 1];
-                    int take = Math.Min(spaceLeft, chunk.Length);
-                    current.Add(chunk.Substring(0, take));
-                    chunks[chunks.Count - 1] = chunk.Substring(take);
                 }
                 if (current.Count > 0 && current[current.Count - 1].Trim().Length == 0)
                 {

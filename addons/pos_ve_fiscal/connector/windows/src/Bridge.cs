@@ -366,13 +366,28 @@ namespace PosVeFiscalBridge
             }
             if (state == "queued")
             {
-                record = _store.Update(
-                    jobId,
-                    "failed",
-                    _store.ResultData(jobId),
-                    "Job was queued but never started.",
-                    true);
-                return JobStore.Public(record);
+                // Submit holds DeviceLock from queued through sending/accepted.
+                // Re-read under the lock so a concurrent thermal submit cannot
+                // be overwritten as failed/retryable after it was accepted.
+                lock (DeviceLock)
+                {
+                    record = _store.Get(jobId);
+                    if (record == null)
+                    {
+                        return JobStore.Public(null);
+                    }
+                    state = Json.StrOr(Json.Get(record, "state"), "");
+                    if (state == "queued")
+                    {
+                        record = _store.Update(
+                            jobId,
+                            "failed",
+                            _store.ResultData(jobId),
+                            "Job was queued but never started.",
+                            true);
+                    }
+                    return JobStore.Public(record);
+                }
             }
             string operation = Json.StrOr(Json.Get(record, "operation"), "");
             if (operation != "invoice" && operation != "report_z")
@@ -531,11 +546,11 @@ namespace PosVeFiscalBridge
             }
             else
             {
-                string printer = Json.StrOr(Json.Get(device, "thermal_printer_name"), "");
+                string printer = Json.StrOr(Json.Get(device, "thermal_printer_name"), "").Trim();
                 bool allowed = false;
                 foreach (string item in CfgStringList("allowed_windows_printers"))
                 {
-                    if (string.Equals(item, printer, StringComparison.Ordinal))
+                    if (string.Equals(item.Trim(), printer, StringComparison.OrdinalIgnoreCase))
                     {
                         allowed = true;
                         break;

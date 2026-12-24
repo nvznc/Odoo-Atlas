@@ -1,4 +1,4 @@
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
@@ -16,7 +16,7 @@ class PosOrder(models.Model):
     ve_fiscal_output = fields.Selection(
         [
             ("fiscal", "Factura fiscal TFHKA"),
-            ("thermal", "Ticket no fiscal Xprinter"),
+            ("thermal", "Ticket no fiscal (impresora térmica)"),
         ],
         string="Salida fiscal POS",
         copy=False,
@@ -294,35 +294,56 @@ class PosOrder(models.Model):
             raise UserError(
                 _("La orden no tiene tasa BCV válida para imprimir los importes en Bs.")
             )
+        usd_rounding = Decimal(str((self.currency_id and self.currency_id.rounding) or "0.01"))
+        ves_rounding = Decimal(str(self.bcv_currency_id.rounding or "0.01"))
+
+        def fmt(value, rounding):
+            amount = Decimal(str(value or 0)).quantize(rounding, rounding=ROUND_HALF_UP)
+            return format(amount, "f")
+
+        def money(value, rounding):
+            return Decimal(str(value or 0)).quantize(rounding, rounding=ROUND_HALF_UP)
+
         lines = []
         for line in self.lines:
             if not line.product_id:
                 continue
-            unit_usd = Decimal(str(line.price_unit or 0)) * (
-                Decimal("1") - Decimal(str(line.discount or 0)) / Decimal("100")
-            )
+            quantity = Decimal(str(line.qty or 0))
+            subtotal_incl = Decimal(str(line.price_subtotal_incl or 0))
+            unit_incl = subtotal_incl / quantity if quantity else Decimal(str(line.price_unit or 0))
             lines.append(
                 {
                     "description": line.full_product_name or line.product_id.display_name,
                     "quantity": str(line.qty),
-                    "unit_price_usd": str(unit_usd),
-                    "subtotal_usd": str(line.price_subtotal_incl),
-                    "subtotal_ves": str(Decimal(str(line.price_subtotal_incl)) * rate),
+                    "unit_price_usd": fmt(unit_incl, usd_rounding),
+                    "subtotal_usd": fmt(subtotal_incl, usd_rounding),
+                    "subtotal_ves": fmt(subtotal_incl * rate, ves_rounding),
                 }
             )
         payments = []
         for payment in self.payment_ids.filtered(lambda item: not item.is_change):
             currency = payment.payment_currency_id or payment.payment_method_id.currency_id
-            native_amount = Decimal(str(payment.payment_amount or payment.amount or 0))
+            if payment.payment_amount:
+                native_amount = Decimal(str(payment.payment_amount))
+            else:
+                native_amount = Decimal(str(payment.amount or 0))
             amount_ves = native_amount if currency == self.bcv_currency_id else native_amount * rate
+            currency_rounding = Decimal(str((currency and currency.rounding) or "0.01"))
             payments.append(
                 {
                     "method": payment.payment_method_id.display_name,
-                    "currency": currency.name,
-                    "amount": str(native_amount),
-                    "amount_ves": str(amount_ves),
+                    "currency": currency.name if currency else self.currency_id.name,
+                    "amount": fmt(native_amount, currency_rounding),
+                    "amount_ves": fmt(amount_ves, ves_rounding),
                 }
             )
+        total_usd = money(self.amount_total, usd_rounding)
+        total_ves = money(Decimal(str(self.amount_total or 0)) * rate, ves_rounding)
+        change_usd = money(self.amount_return, usd_rounding)
+        change_ves = money(Decimal(str(self.amount_return or 0)) * rate, ves_rounding)
+        local_date = (
+            fields.Datetime.context_timestamp(self, self.date_order) if self.date_order else None
+        )
         return {
             "operation": "thermal",
             "payload": {
@@ -337,14 +358,14 @@ class PosOrder(models.Model):
                     "city": self.company_id.city or "",
                 },
                 "order_reference": self.pos_reference or self.name,
-                "date": str(self.date_order or ""),
+                "date": local_date.strftime("%d/%m/%Y %H:%M") if local_date else "",
                 "customer": self.partner_id.name if self.partner_id else "Consumidor final",
                 "lines": lines,
                 "payments": payments,
-                "total_usd": str(self.amount_total),
-                "total_ves": str(Decimal(str(self.amount_total or 0)) * rate),
-                "change_usd": str(self.amount_return or 0),
-                "change_ves": str(Decimal(str(self.amount_return or 0)) * rate),
+                "total_usd": format(total_usd, "f"),
+                "total_ves": format(total_ves, "f"),
+                "change_usd": format(change_usd, "f"),
+                "change_ves": format(change_ves, "f"),
                 "bcv_rate": str(rate),
                 "currency_ves": self.bcv_currency_id.name if self.bcv_currency_id else "VEF",
                 "footer": ["DOCUMENTO NO FISCAL"],
@@ -352,7 +373,7 @@ class PosOrder(models.Model):
             "summary": {
                 "order_reference": self.pos_reference or self.name,
                 "line_count": len(lines),
-                "total_ves": str(Decimal(str(self.amount_total or 0)) * rate),
+                "total_ves": format(total_ves, "f"),
             },
         }
 

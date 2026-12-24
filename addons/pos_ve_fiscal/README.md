@@ -100,7 +100,7 @@ token viaja en HTTP.
 1. Copiar `connector/` a una ruta local de la estación (por ejemplo
    `C:\pos_ve_fiscal_bridge`). Editar `config.json` (o copiar
    `config.example.json`): añadir el puerto COM real a `allowed_com_ports` y
-   el nombre exacto de la cola Xprinter a `allowed_windows_printers`.
+   el nombre real de la cola Xprinter a `allowed_windows_printers`.
 2. En PowerShell **como administrador**, dentro de la carpeta copiada:
 
    ```powershell
@@ -128,6 +128,29 @@ token viaja en HTTP.
    `allow_thermal_printing`) y ejecutar `Restart-Service OdooVeFiscalBridge`.
    Para desinstalar: `.\install_bridge.ps1 -Uninstall`.
 
+### Ambas impresoras en la misma estación
+
+La HKA-80 (COM) y la Xprinter de 80 mm (cola de Windows) se conectan a la
+misma PC, que ejecuta **un solo puente** y **un solo `config.json`**. En Odoo
+se usa **un solo perfil** `pos.fiscal.device` para esa estación:
+
+- En el perfil: `thermal_printer_name` = nombre de la cola de Windows de la
+  Xprinter (verifíquelo con `Get-Printer` en la estación), `thermal_paper_width`
+  = `80 mm` y, si el modelo tiene cortador, `thermal_auto_cut`.
+- En la compañía (**Ajustes → Compañías → POS Venezuela**): **Permitir ticket
+  POS no fiscal** activado.
+- En la estación (`config.json`): `allow_thermal_printing: true`,
+  `simulation_mode: false`, y el nombre de la cola en
+  `allowed_windows_printers` (se ignoran mayúsculas/minúsculas y espacios en
+  los extremos). Mantener `allow_fiscal_operations: true` para la HKA-80.
+- La caja POS debe tener asignado ese perfil. La URL del puente en Odoo es la
+  IP de la estación (`http://<IP_ESTACION>:8765`); Odoo no se instala en la
+  estación. No hace falta una segunda URL, token, perfil ni puente para la
+  térmica.
+- Antes de operar, probar la cola Xprinter desde Windows (impresión de prueba)
+  y verificar que el servicio `OdooVeFiscalBridge` pueda abrirla. El botón
+  **Probar puente (no imprime)** solo verifica HTTP/token.
+
 Detalles de configuración, seguridad, operación del servicio y pruebas en
 `connector/README.md`. El addon no ejecuta instaladores ni envía comandos a una
 impresora durante su instalación. Las pruebas automáticas usan protocolo
@@ -135,11 +158,17 @@ simulado.
 
 ## Uso desde el POS
 
-- Antes de validar una orden, el POS solicita una salida: **Factura fiscal
-  TFHKA** o **Ticket no fiscal Xprinter**.
-- Tras sincronizar la orden pagada, se crea el trabajo y se envía al puente.
-  La factura fiscal imprime importes en Bs convertidos con la tasa guardada en
-  esa orden; el ticket muestra USD, Bs y la tasa BCV.
+- En la pantalla de **métodos de pago**, antes de pulsar **Validar**, aparece el
+  bloque **Documento a imprimir** con la opción **Factura fiscal TFHKA** y/o
+  **Ticket no fiscal (impresora térmica)**, según la configuración disponible.
+  La salida elegida queda marcada en la orden. Si el cajero pulsa Validar sin
+  haber elegido antes, el POS muestra el mismo selector en un diálogo.
+- Ambas salidas usan el mismo perfil y el mismo puente de la estación: la
+  factura sale por la HKA-80 y el ticket no fiscal por la cola Xprinter de
+  Windows (80 mm). El ticket térmico **no sustituye la factura fiscal**.
+- Tras sincronizar la orden pagada, se crea un único trabajo y se envía al
+  puente. La factura fiscal imprime importes en Bs convertidos con la tasa
+  guardada en esa orden; el ticket muestra USD, Bs y la tasa BCV.
 - Si se pierde la confirmación, el estado queda como desconocido y se ofrece
   conciliación. No se debe reintentar un trabajo desconocido ni un Reporte Z
   sin revisar la impresora.

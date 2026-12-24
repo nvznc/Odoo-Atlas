@@ -17,6 +17,7 @@
                         </group>
                         <group string="Ticket térmico">
                             <field name="ve_allow_thermal_ticket" readonly="1"/>
+                            <field name="ve_thermal_ready" readonly="1"/>
                             <div class="text-muted" colspan="2">
                                 La cola Xprinter, el ancho de papel y el puente local
                                 se configuran en el perfil de impresora fiscal.

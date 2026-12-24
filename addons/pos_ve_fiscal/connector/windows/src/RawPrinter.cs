@@ -44,9 +44,14 @@ namespace PosVeFiscalBridge
 
         public static void SendRaw(string printerName, byte[] data)
         {
-            if (string.IsNullOrEmpty(printerName))
+            printerName = (printerName ?? "").Trim();
+            if (printerName.Length == 0)
             {
                 throw new InvalidOperationException("Windows printer queue name is empty.");
+            }
+            if (data == null || data.Length == 0)
+            {
+                throw new InvalidOperationException("Thermal receipt data is empty.");
             }
             IntPtr printer = IntPtr.Zero;
             bool documentStarted = false;
