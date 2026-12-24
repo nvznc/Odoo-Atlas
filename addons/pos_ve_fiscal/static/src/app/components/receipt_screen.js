@@ -3,6 +3,8 @@ import { AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
 import { ReceiptScreen } from "@point_of_sale/app/screens/receipt_screen/receipt_screen";
 import { patch } from "@web/core/utils/patch";
 
+import { renderThermalReceiptImage } from "../utils/thermal_receipt";
+
 patch(ReceiptScreen.prototype, {
     setup() {
         super.setup(...arguments);
@@ -44,11 +46,30 @@ patch(ReceiptScreen.prototype, {
             }
         };
         this.retryFiscalOutput = async () => {
+            if (!this.currentOrder.isSynced || !this.currentOrder.id) {
+                this.dialog.add(AlertDialog, {
+                    title: _t("Orden pendiente de sincronización"),
+                    body: _t(
+                        "Sincronice la orden con Odoo antes de reintentar la impresión."
+                    ),
+                });
+                return;
+            }
             try {
+                const rpcArgs = [[this.currentOrder.id]];
+                if (this.currentOrder.veFiscalOutput === "thermal") {
+                    const thermalImage = await renderThermalReceiptImage(
+                        this.pos,
+                        this.currentOrder
+                    );
+                    if (thermalImage) {
+                        rpcArgs.push(thermalImage);
+                    }
+                }
                 const result = await this.pos.data.call(
                     "pos.order",
                     "action_emit_selected_document",
-                    [[this.currentOrder.id]]
+                    rpcArgs
                 );
                 this.currentOrder.setVeFiscalResult(result);
             } catch (error) {

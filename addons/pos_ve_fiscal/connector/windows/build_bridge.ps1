@@ -35,6 +35,7 @@ $Arguments = @(
     "/utf8output",
     "/r:System.dll",
     "/r:System.Core.dll",
+    "/r:System.Drawing.dll",
     "/r:System.ServiceProcess.dll",
     "/out:$TempExe"
 ) + $Sources

@@ -16,7 +16,7 @@ namespace PosVeFiscalBridge
     /// </summary>
     public sealed class HttpServer
     {
-        private const int MaxBodySize = 262144;
+        private const int MaxBodySize = 2097152;
         private const int MaxHeaderSize = 65536;
 
         private readonly Dictionary<string, object> _config;

@@ -5,6 +5,8 @@ import { ask, makeAwaitable } from "@point_of_sale/app/utils/make_awaitable_dial
 import OrderPaymentValidation from "@point_of_sale/app/utils/order_payment_validation";
 import { patch } from "@web/core/utils/patch";
 
+import { renderThermalReceiptImage } from "../utils/thermal_receipt";
+
 patch(OrderPaymentValidation.prototype, {
     async askBeforeValidation() {
         const allowed = await super.askBeforeValidation(...arguments);
@@ -227,10 +229,17 @@ patch(OrderPaymentValidation.prototype, {
         }
 
         try {
+            const rpcArgs = [[order.id]];
+            if (order.veFiscalOutput === "thermal") {
+                const thermalImage = await renderThermalReceiptImage(this.pos, order);
+                if (thermalImage) {
+                    rpcArgs.push(thermalImage);
+                }
+            }
             const jobResult = await this.pos.data.call(
                 "pos.order",
                 "action_emit_selected_document",
-                [[order.id]]
+                rpcArgs
             );
             order.setVeFiscalResult(jobResult);
             if (jobResult?.simulation) {

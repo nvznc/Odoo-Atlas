@@ -1,6 +1,6 @@
 {
     "name": "POS Venezuela - Impresora Fiscal TFHKA",
-    "version": "19.0.1.0.2",
+    "version": "19.0.1.0.3",
     "category": "Sales/Point of Sale",
     "summary": "Emisión fiscal TFHKA y tickets térmicos no fiscales desde POS",
     "description": """

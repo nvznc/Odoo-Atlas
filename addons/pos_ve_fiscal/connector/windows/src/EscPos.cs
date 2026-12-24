@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.Drawing;
 using System.Globalization;
+using System.IO;
 using System.Text;
 
 namespace PosVeFiscalBridge
@@ -161,6 +163,82 @@ namespace PosVeFiscalBridge
                 output.AddRange(new byte[] { 0x1D, 0x56, 0x00 });
             }
             return output.ToArray();
+        }
+
+        /// <summary>
+        /// Convert a JPEG receipt rendered by the POS (Odoo OrderReceipt) into
+        /// an ESC/POS raster bit image. The image is centered on the printable
+        /// width and thresholded to monochrome for the thermal print head.
+        /// </summary>
+        public static byte[] BuildRasterReceipt(string imageBase64, int paperWidthMm, bool cut)
+        {
+            if (string.IsNullOrEmpty(imageBase64))
+            {
+                throw new InvalidOperationException("Receipt image is empty.");
+            }
+            byte[] imageBytes = Convert.FromBase64String(imageBase64.Trim());
+            using (MemoryStream stream = new MemoryStream(imageBytes))
+            using (Bitmap source = new Bitmap(stream))
+            {
+                int maxDots = paperWidthMm == 58 ? 384 : 576;
+                int sourceWidth = source.Width;
+                int sourceHeight = source.Height;
+                if (sourceWidth < 1 || sourceHeight < 1)
+                {
+                    throw new InvalidOperationException("Receipt image has invalid dimensions.");
+                }
+                double scale = sourceWidth * 2 <= maxDots
+                    ? 2.0
+                    : (double)maxDots / sourceWidth;
+                int width = Math.Max(1, (int)Math.Round(sourceWidth * scale));
+                if (width > maxDots)
+                {
+                    scale *= (double)maxDots / width;
+                    width = maxDots;
+                }
+                int height = Math.Max(1, (int)Math.Round(sourceHeight * scale));
+                if (height > 4000)
+                {
+                    throw new InvalidOperationException("Receipt image is too tall.");
+                }
+                int bytesPerRow = maxDots / 8;
+                int left = Math.Max(0, (maxDots - width) / 2);
+                List<byte> raster = new List<byte>(bytesPerRow * height);
+                for (int y = 0; y < height; y++)
+                {
+                    int sourceY = Math.Min(sourceHeight - 1, (int)(y / scale));
+                    byte[] row = new byte[bytesPerRow];
+                    for (int x = 0; x < width; x++)
+                    {
+                        int sourceX = Math.Min(sourceWidth - 1, (int)(x / scale));
+                        Color color = source.GetPixel(sourceX, sourceY);
+                        int luminance = (color.R * 299 + color.G * 587 + color.B * 114) / 1000;
+                        if (luminance < 160)
+                        {
+                            int dot = left + x;
+                            row[dot >> 3] |= (byte)(0x80 >> (dot & 7));
+                        }
+                    }
+                    raster.AddRange(row);
+                }
+
+                List<byte> output = new List<byte>();
+                output.AddRange(new byte[] { 0x1B, 0x40 });
+                output.AddRange(new byte[] { 0x1B, 0x61, 0x00 });
+                output.AddRange(new byte[]
+                {
+                    0x1D, 0x76, 0x30, 0x00,
+                    (byte)(bytesPerRow & 0xFF), (byte)(bytesPerRow >> 8),
+                    (byte)(height & 0xFF), (byte)(height >> 8)
+                });
+                output.AddRange(raster);
+                output.AddRange(new byte[] { 0x1B, 0x64, 0x03 });
+                if (cut)
+                {
+                    output.AddRange(new byte[] { 0x1D, 0x56, 0x00 });
+                }
+                return output.ToArray();
+            }
         }
 
         private static byte[] Encode(string text)

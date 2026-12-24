@@ -283,7 +283,7 @@ class PosOrder(models.Model):
             },
         }
 
-    def _ve_thermal_payload(self, device):
+    def _ve_thermal_payload(self, device, thermal_image=None):
         self.ensure_one()
         if not self.company_id.ve_fiscal_allow_thermal_ticket:
             raise UserError(_("La compañía no permite tickets POS no fiscales."))
@@ -344,40 +344,49 @@ class PosOrder(models.Model):
         local_date = (
             fields.Datetime.context_timestamp(self, self.date_order) if self.date_order else None
         )
+        image_base64 = (thermal_image or "").strip() if isinstance(thermal_image, str) else ""
+        if image_base64.startswith("data:"):
+            image_base64 = image_base64.partition(",")[2]
+        if len(image_base64) > 1_500_000:
+            raise UserError(_("El ticket térmico es demasiado grande para el puente."))
+        payload = {
+            "printer_name": device.thermal_printer_name,
+            "paper_width_mm": int(device.thermal_paper_width or "80"),
+            "cut": device.thermal_auto_cut,
+            "heading": "RECIBO NO FISCAL",
+            "company": {
+                "name": self.company_id.name,
+                "vat": self.company_id.vat or "",
+                "street": self.company_id.street or "",
+                "city": self.company_id.city or "",
+            },
+            "order_reference": self.pos_reference or self.name,
+            "date": local_date.strftime("%d/%m/%Y %H:%M") if local_date else "",
+            "customer": self.partner_id.name if self.partner_id else "Consumidor final",
+            "lines": lines,
+            "payments": payments,
+            "total_usd": format(total_usd, "f"),
+            "total_ves": format(total_ves, "f"),
+            "change_usd": format(change_usd, "f"),
+            "change_ves": format(change_ves, "f"),
+            "bcv_rate": str(rate),
+            "currency_ves": self.bcv_currency_id.name if self.bcv_currency_id else "VEF",
+            "footer": ["DOCUMENTO NO FISCAL"],
+        }
+        if image_base64:
+            payload["image_base64"] = image_base64
         return {
             "operation": "thermal",
-            "payload": {
-                "printer_name": device.thermal_printer_name,
-                "paper_width_mm": int(device.thermal_paper_width or "80"),
-                "cut": device.thermal_auto_cut,
-                "heading": "RECIBO NO FISCAL",
-                "company": {
-                    "name": self.company_id.name,
-                    "vat": self.company_id.vat or "",
-                    "street": self.company_id.street or "",
-                    "city": self.company_id.city or "",
-                },
-                "order_reference": self.pos_reference or self.name,
-                "date": local_date.strftime("%d/%m/%Y %H:%M") if local_date else "",
-                "customer": self.partner_id.name if self.partner_id else "Consumidor final",
-                "lines": lines,
-                "payments": payments,
-                "total_usd": format(total_usd, "f"),
-                "total_ves": format(total_ves, "f"),
-                "change_usd": format(change_usd, "f"),
-                "change_ves": format(change_ves, "f"),
-                "bcv_rate": str(rate),
-                "currency_ves": self.bcv_currency_id.name if self.bcv_currency_id else "VEF",
-                "footer": ["DOCUMENTO NO FISCAL"],
-            },
+            "payload": payload,
             "summary": {
                 "order_reference": self.pos_reference or self.name,
                 "line_count": len(lines),
                 "total_ves": format(total_ves, "f"),
+                "has_receipt_image": bool(image_base64),
             },
         }
 
-    def action_emit_selected_document(self):
+    def action_emit_selected_document(self, thermal_image=None):
         self.ensure_one()
         if not self.env.user.has_group(
             "point_of_sale.group_pos_user"
@@ -443,7 +452,7 @@ class PosOrder(models.Model):
             request = (
                 self._ve_invoice_payload(device)
                 if operation == "invoice"
-                else self._ve_thermal_payload(device)
+                else self._ve_thermal_payload(device, thermal_image=thermal_image)
             )
         except UserError as error:
             job.sudo().write(

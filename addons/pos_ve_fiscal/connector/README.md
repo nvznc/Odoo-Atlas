@@ -134,6 +134,11 @@ payload. Si el servicio se reinicia mientras transmite, el trabajo pasa a
 - Una clave idempotente repetida con el mismo payload devuelve el trabajo
   existente. Si se reinicia mientras transmite, el trabajo pasa a `unknown`;
   no se repite automáticamente.
+- El payload térmico puede incluir `image_base64` (JPEG del recibo original de
+  Odoo, sin desglose de IVA). El puente nativo lo convierte a imagen raster
+  ESC/POS (`GS v 0`) para la impresora térmica; si no llega imagen, usa el
+  generador de texto ESC/POS de respaldo. El límite del cuerpo HTTP del puente
+  es de 2 MB para permitir el recibo renderizado.
 - `report_x` usa `I0X`; `report_z` usa `I0Z`. Para HKA-80 el parser de S1
   interpreta los campos delimitados por LF: número fiscal, número no fiscal y
   contador Z no se confunden entre sí. El parser se validó con una respuesta

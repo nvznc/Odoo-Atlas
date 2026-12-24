@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <t t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('pos-receipt')]" position="inside">
+            <div t-if="order.veFiscalOutput === 'thermal'" class="text-center fw-bolder pb-1">
+                RECIBO NO FISCAL
+            </div>
+        </xpath>
+        <xpath expr="//div[hasclass('pos-receipt-taxes')]" position="attributes">
+            <attribute name="t-if">order.veFiscalOutput !== 'thermal' and taxTotals and taxTotals.has_tax_groups</attribute>
+        </xpath>
+    </t>
+</templates>

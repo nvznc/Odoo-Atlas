@@ -1244,7 +1244,35 @@ namespace PosVeFiscalBridge
         private Dictionary<string, object> PrintThermal(
             Dictionary<string, object> payload, Dictionary<string, object> device)
         {
-            byte[] raw = EscPos.BuildReceipt(payload);
+            byte[] raw;
+            try
+            {
+                string imageBase64 = Json.StrOr(Json.Get(payload, "image_base64"), "").Trim();
+                if (imageBase64.Length > 0)
+                {
+                    int paperWidth = Json.ToInt(Json.Get(payload, "paper_width_mm"), 80);
+                    if (paperWidth == 0)
+                    {
+                        paperWidth = 80;
+                    }
+                    raw = EscPos.BuildRasterReceipt(
+                        imageBase64,
+                        paperWidth,
+                        Json.Truthy(Json.Get(payload, "cut")));
+                }
+                else
+                {
+                    raw = EscPos.BuildReceipt(payload);
+                }
+            }
+            catch (Exception error)
+            {
+                // Nothing was queued in the Windows spooler yet, so a retry is safe.
+                throw new BridgeException(
+                    "No se pudo preparar el ticket térmico: " + error.Message,
+                    true,
+                    "failed");
+            }
             string printerName = Json.StrOr(Json.Get(device, "thermal_printer_name"), "");
             try
             {

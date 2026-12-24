@@ -166,6 +166,12 @@ simulado.
 - Ambas salidas usan el mismo perfil y el mismo puente de la estación: la
   factura sale por la HKA-80 y el ticket no fiscal por la cola Xprinter de
   Windows (80 mm). El ticket térmico **no sustituye la factura fiscal**.
+- El ticket térmico usa el **formato original del recibo de Odoo 19**
+  (encabezado, cliente, productos, pagos, total, QR y pie de Odoo), renderizado
+  como imagen y enviado al puente como ESC/POS raster. Para la salida térmica
+  se oculta el desglose de **Subtotal/IVA** y se muestran únicamente los
+  totales (`Total` y `Total Bs`). Si el POS no puede renderizar la imagen, el
+  puente usa el formato de texto de respaldo.
 - Tras sincronizar la orden pagada, se crea un único trabajo y se envía al
   puente. La factura fiscal imprime importes en Bs convertidos con la tasa
   guardada en esa orden; el ticket muestra USD, Bs y la tasa BCV.
