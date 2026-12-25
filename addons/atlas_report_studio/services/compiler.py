@@ -127,10 +127,11 @@ def _build_qweb(profile: Any) -> str:
     header_setup = profile.render_header_setup()
     return f"""<t t-call="web.html_container">
     <t t-foreach="docs" t-as="o">
-        <t t-set="lang" t-value="o.partner_id.lang or env.lang"/>
+        <t t-set="lang" t-value="(o.partner_id.lang if o.partner_id else env.lang) or env.lang"/>
         <t t-set="o" t-value="o.with_context(lang=lang)"/>
         <t t-set="company" t-value="o.company_id"/>
-        <t t-set="forced_vat" t-value="o.fiscal_position_id.foreign_vat"/>
+        <t t-set="forced_vat"
+           t-value="o.fiscal_position_id.foreign_vat if 'fiscal_position_id' in o._fields else 0"/>
         <t t-call="web.external_layout" t-lang="lang">
             {header_setup}
             <div class="page atlas-doc">
@@ -239,6 +240,15 @@ def _build_css(style: dict[str, Any]) -> str:
   margin-bottom: 5px; padding-bottom: 3px; border-bottom: 1px solid {border};
 }}
 .atlas-doc .atlas-note {{ margin-bottom: 5px; }}
+.atlas-doc .atlas-amount-box {{
+  width: 55%; margin-left: 45%; padding: 10px 12px; text-align: right;
+  border: 1px solid {border}; border-top: 3px solid {accent}; background: #fbfcfd;
+}}
+.atlas-doc .atlas-amount-label {{
+  color: {muted}; font-size: {max(size - 2, 8)}pt; font-weight: bold;
+  text-transform: uppercase; letter-spacing: 0.4px;
+}}
+.atlas-doc .atlas-amount-value {{ color: {accent}; font-size: {size + 6}pt; font-weight: bold; }}
 .atlas-doc .atlas-custom-text {{ white-space: pre-line; }}
 .atlas-doc .atlas-empty {{ color: {muted}; }}
 .atlas-doc .atlas-signature-image {{ max-height: 110px; max-width: 230px; }}

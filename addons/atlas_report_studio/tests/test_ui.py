@@ -203,14 +203,13 @@ class TestAtlasReportUI(HttpCase):
                     const row = await waitFor(() => {{
                         const rows = [...root.querySelectorAll(".o_atlas_rs_catalog_row")];
                         return rows.find((item) =>
-                            item.textContent.includes("Payment Receipt") &&
-                            item.textContent.includes("account.report_payment_receipt")
+                            item.textContent.includes("sale.report_saleorder_raw")
                         );
-                    }}, "no se encontró el recibo de pago en el catálogo");
+                    }}, "no se encontró un reporte no certificado elegible en el catálogo");
                     const button = [...row.querySelectorAll("button")]
                         .find((item) => item.textContent.includes("Crear tema"));
                     if (!button) {{
-                        fail("el recibo de pago no ofrece Crear tema");
+                        fail("el reporte no certificado no ofrece Crear tema");
                     }}
                     button.click();
                     await waitFor(() => {{
@@ -218,11 +217,21 @@ class TestAtlasReportUI(HttpCase):
                         const meta = root.querySelector(".o_atlas_rs_topbar_meta");
                         return (
                             title &&
-                            title.textContent.includes("Tema · Payment Receipt") &&
+                            title.textContent.startsWith("Tema ·") &&
                             meta &&
                             meta.textContent.includes("Tema visual para reportes")
                         );
                     }}, "el editor no abrió el tema recién creado");
+                    await waitFor(() => {{
+                        const frame = root.querySelector(".o_atlas_rs_iframe");
+                        const doc = frame && frame.contentDocument;
+                        return (
+                            doc &&
+                            doc.getElementById("atlas-report-theme") &&
+                            doc.body &&
+                            doc.body.textContent.includes("Cliente UI Atlas")
+                        );
+                    }}, "la vista previa del tema no inyectó el CSS sobre el reporte original");
                     const sectionsTab = [...root.querySelectorAll(".o_atlas_rs_tab")]
                         .find((tab) => tab.textContent.trim() === "Secciones");
                     sectionsTab.click();
@@ -247,7 +256,7 @@ class TestAtlasReportUI(HttpCase):
             success_signal="[ATLAS_REPORT_UI] OK",
         )
         theme = self.env["atlas.report.template"].search(
-            [("profile", "=", "theme.generic"), ("variant", "=", "account.report_payment_receipt")],
+            [("profile", "=", "theme.generic"), ("variant", "=", "sale.report_saleorder_raw")],
             limit=1,
         )
         self.assertTrue(theme)

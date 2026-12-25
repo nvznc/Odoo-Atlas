@@ -2036,3 +2036,100 @@ del tema se inyecta en el HTML final antes de generar el PDF.
    específicas.
 4. El modo tema no reordena secciones ni cambia textos del reporte original;
    para eso se requiere un perfil certificado.
+
+---
+
+## 26. Atlas Formatos: perfiles certificados de inventario y recibos de pago (2026-12-25)
+
+Se amplía `atlas_report_studio` a la versión `19.0.1.2.0` con tres perfiles
+certificados nuevos para documentos de inventario y tesorería que antes solo
+admitían modo tema.
+
+### 26.1 Funcionalidad
+
+- **`stock.delivery` — Remisiones y recepciones (Inventario):**
+  - variantes `delivery` (**Remisión / nota de entrega**, picking de salida) y
+    `receipt` (**Comprobante de recepción**, picking de entrada);
+  - secciones: cabecera, cliente/proveedor, datos del traslado, detalle de
+    productos, cantidades pendientes y firmas;
+  - en pickings no validados muestra producto, cantidad solicitada y entregada;
+  - en pickings validados muestra las líneas entregadas con lote/serie
+    (opcional) y cantidad;
+  - tabla de backorders pendientes y bloque de firmas recibido/despachado;
+  - opciones: código de producto, lote/serie y código en backorders.
+- **`stock.picking` — Operaciones de picking (Inventario):**
+  - variante `operations` sobre `stock.report_picking`;
+  - cabecera, contacto/almacén, datos de la operación (origen, fecha, operador,
+    estado), movimientos con producto, demanda, hecho y ubicaciones
+    desde/hasta, e instrucciones de la operación;
+  - opciones: código de producto, columna Demanda y columnas Desde/Hasta.
+- **`account.payment` — Recibos de pago (Contabilidad):**
+  - variantes `inbound` (**Recibo de pago / cobro**) y `outbound`
+    (**Comprobante de pago / egreso**) según `payment_type`;
+  - cabecera, cliente/proveedor, datos del pago (fecha, método, diario,
+    concepto), importe destacado en su moneda y tabla de facturas/bills
+    conciliadas con total y saldo pendiente;
+  - el nombre del documento usa `o.name or o.display_name` para borradores y
+    el estado cancelado reconoce `cancel` y `canceled`.
+- Los tres perfiles reutilizan el motor existente: compilador seguro, vista
+  previa con documento real, PDF de trabajo, publicación transaccional con
+  render de prueba, versiones inmutables, rollback, prioridad, archivo,
+  duplicado, auditoría y aislamiento por compañía.
+- El catálogo los muestra como certificados y deja de ofrecer modo tema para
+  ellos.
+- Se ampliaron las exclusiones del modo tema: además de etiquetas, códigos,
+  badges, hash y previsualizaciones, quedan fuera paquetes (`package`),
+  documentación técnica (`overview`, `reference`).
+- El wrapper de plantillas certificadas ahora tolera modelos sin
+  `fiscal_position_id` (picking, pago) y contactos opcionales sin `partner_id`.
+
+### 26.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `point_of_sale`,
+  `product_custom_margin`, `atlas_report_studio` y `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **63 pruebas, 0 fallos, 0 errores** (56 del addon principal y 7 del puente
+  POS).
+- Nuevas pruebas: remisión y recepción por tipo de operación, entrega validada
+  con lote/serie, opciones de columnas y texto adicional, picking operations con
+  y sin ubicaciones/demanda, recibos de cobro y egreso, y catálogo certificado
+  sin opción de tema.
+- Pruebas del modo tema actualizadas para usar un reporte no certificado
+  (`sale.report_saleorder_raw`) tras certificar `account.report_payment_receipt`.
+- Pruebas de humo UI con Edge headless (etiqueta `atlas_report_ui`, excluida
+  del CI estándar): **2 pruebas, 0 fallos**; publicación de presupuesto y
+  creación de tema desde catálogo con verificación de CSS inyectado.
+- Ruff check, Ruff format check, `node --check`, parseo XML y `compileall`: OK.
+- CI de GitHub: workflow existente ejecuta las pruebas nuevas con
+  `/atlas_report_studio`; resultado de la ejecución publicado en `main`.
+
+### 26.3 Archivos modificados
+
+- `addons/atlas_report_studio/__manifest__.py`: versión `19.0.1.2.0`.
+- `addons/atlas_report_studio/services/profiles.py`: perfiles
+  `StockDeliveryProfile`, `StockPickingProfile`, `AccountPaymentProfile`,
+  exclusiones de tema y cabecera común.
+- `addons/atlas_report_studio/services/compiler.py`: wrapper compatible con
+  modelos sin `fiscal_position_id`/partner opcional y estilos de importe
+  destacado.
+- `addons/atlas_report_studio/tests/common.py`: helpers de almacén, picking y
+  producto almacenable.
+- `addons/atlas_report_studio/tests/test_operation_profiles.py`: pruebas nuevas.
+- `addons/atlas_report_studio/tests/test_themes.py`, `test_ui.py`: fixtures y
+  aserciones actualizadas.
+- `addons/atlas_report_studio/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 26.4 Pendientes
+
+1. Evaluar perfiles certificados adicionales de mayor uso: estado de cuenta
+   bancario, reporte de recepción, requisición de compra, orden de producción,
+   reparación, gastos o partes de horas, según los módulos instalados en
+   producción.
+2. Evaluar un renderer OWL propio para rediseño completo del ticket POS,
+   coordinado con `pos_bcv_multi_currency`, `pos_ve_fiscal` y los demás addons
+   que heredan `point_of_sale.OrderReceipt`.
+3. Certificar variantes legales por localización con pruebas de regresión
+   específicas.
+4. La remisión certificada y las operaciones de picking no replican las
+   agrupaciones avanzadas de paquetes del reporte original de Odoo.

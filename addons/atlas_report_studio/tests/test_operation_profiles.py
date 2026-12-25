@@ -1,0 +1,165 @@
+"""Pruebas de los perfiles certificados de inventario y recibos de pago."""
+
+from odoo.tests import tagged
+
+from .common import AtlasReportCommon
+
+DELIVERY_ACTION = "stock.action_report_delivery"
+PICKING_ACTION = "stock.action_report_picking"
+PAYMENT_ACTION = "account.action_report_payment_receipt"
+
+
+@tagged("post_install", "-at_install")
+class TestAtlasReportOperations(AtlasReportCommon):
+    """Cubre remisión, recepción, operaciones de picking y recibo de pago."""
+
+    def _make_payment(self, payment_type="inbound", amount=123.45, memo="Pago de prueba Atlas"):
+        """Crea un pago en borrador del tipo indicado."""
+        return self.env["account.payment"].create(
+            {
+                "partner_id": self.partner_a.id,
+                "amount": amount,
+                "payment_type": payment_type,
+                "journal_id": self.company_data["default_journal_bank"].id,
+                "memo": memo,
+            }
+        )
+
+    def test_stock_delivery_and_receipt_variants(self):
+        """Remisión y recepción usan la misma acción con variantes por tipo de operación."""
+        delivery = self._make_picking("outgoing", confirm=False)
+        receipt = self._make_picking("incoming", confirm=False)
+        delivery_template = self._make_template(
+            "stock.delivery", "delivery", title="NOTA ENTREGA ATLAS"
+        )
+        receipt_template = self._make_template("stock.delivery", "receipt", title="RECEPCION ATLAS")
+        delivery_template.action_publish(test_res_id=delivery.id)
+        receipt_template.action_publish(test_res_id=receipt.id)
+        delivery_html = self._render_html(DELIVERY_ACTION, delivery)
+        self.assertIn("NOTA ENTREGA ATLAS", delivery_html)
+        self.assertNotIn("RECEPCION ATLAS", delivery_html)
+        self.assertIn(delivery.name, delivery_html)
+        self.assertIn(self.partner_a.name, delivery_html)
+        self.assertIn("Producto Almacén Atlas", delivery_html)
+        self.assertIn("ATLAS-ALM", delivery_html)
+        self.assertIn("Solicitado", delivery_html)
+        self.assertIn("Entregado", delivery_html)
+        self.assertIn("Recibido por", delivery_html)
+        self.assertIn("Despachado por", delivery_html)
+        receipt_html = self._render_html(DELIVERY_ACTION, receipt)
+        self.assertIn("RECEPCION ATLAS", receipt_html)
+        self.assertNotIn("NOTA ENTREGA ATLAS", receipt_html)
+        self.assertIn(receipt.name, receipt_html)
+        self.assertIn("Proveedor", receipt_html)
+
+    def test_stock_delivery_done_uses_delivered_lines_and_lot_column(self):
+        """Un picking validado muestra las líneas entregadas y la columna de lote/serie."""
+        done_picking = self._make_picking("outgoing", done=True, quantity=2.0)
+        self.assertEqual(done_picking.state, "done")
+        template = self._make_template(
+            "stock.delivery", "delivery", title="REMISION VALIDADA ATLAS"
+        )
+        template.action_publish(test_res_id=done_picking.id)
+        html = self._render_html(DELIVERY_ACTION, done_picking)
+        self.assertIn("REMISION VALIDADA ATLAS", html)
+        self.assertIn(done_picking.name, html)
+        self.assertIn("Producto Almacén Atlas", html)
+        self.assertIn("Lote / Serie", html)
+        self.assertNotIn("Solicitado", html)
+        self.assertIn("2.00", html)
+
+    def test_stock_delivery_options_disable_lots_and_parties(self):
+        """Las opciones del perfil permiten ocultar lote, partes y agregar texto."""
+        picking = self._make_picking("outgoing", confirm=True)
+        spec = self._default_spec("stock.delivery", "delivery", "REMISION OPCIONES")
+        for section in spec["sections"]:
+            if section["key"] == "parties":
+                section["enabled"] = False
+            elif section["key"] == "lines":
+                section["options"]["show_lots"] = False
+                section["options"]["show_sku"] = False
+            elif section["key"] == "custom":
+                section["enabled"] = True
+                section["options"]["text"] = "Mercancía despachada según orden."
+        template = self._make_template("stock.delivery", "delivery", spec=spec)
+        template.action_publish(test_res_id=picking.id)
+        html = self._render_html(DELIVERY_ACTION, picking)
+        self.assertIn("REMISION OPCIONES", html)
+        self.assertIn("Mercancía despachada según orden.", html)
+        self.assertNotIn("atlas-section-parties", html)
+        self.assertNotIn("ATLAS-ALM", html)
+
+    def test_stock_picking_operations_profile_and_options(self):
+        """El perfil de operaciones de picking muestra movimientos y ubicaciones."""
+        picking = self._make_picking("outgoing", confirm=True)
+        template = self._make_template("stock.picking", "operations", title="PICKING ATLAS")
+        template.action_publish(test_res_id=picking.id)
+        html = self._render_html(PICKING_ACTION, picking)
+        self.assertIn("PICKING ATLAS", html)
+        self.assertIn(picking.name, html)
+        self.assertIn(self.partner_a.name, html)
+        self.assertIn("Producto Almacén Atlas", html)
+        self.assertIn("Demanda", html)
+        self.assertIn("Hecho", html)
+        self.assertIn("Desde", html)
+        self.assertIn("Hasta", html)
+        quiet_spec = self._default_spec("stock.picking", "operations", "PICKING SIMPLE")
+        for section in quiet_spec["sections"]:
+            if section["key"] == "lines":
+                section["options"]["show_demand"] = False
+                section["options"]["show_locations"] = False
+                section["options"]["show_sku"] = False
+            elif section["key"] == "custom":
+                section["enabled"] = True
+                section["options"]["text"] = "Preparado por almacén Atlas."
+        quiet = self._make_template("stock.picking", "operations", spec=quiet_spec, priority=50)
+        quiet.action_publish(test_res_id=picking.id)
+        html = self._render_html(PICKING_ACTION, picking)
+        self.assertIn("PICKING SIMPLE", html)
+        self.assertIn("Preparado por almacén Atlas.", html)
+        self.assertNotIn("Demanda", html)
+        self.assertNotIn("Desde", html)
+        self.assertNotIn("ATLAS-ALM", html)
+
+    def test_payment_receipt_inbound_and_outbound_variants(self):
+        """El recibo de pago distingue cobros y egresos y conserva importes y conciliaciones."""
+        inbound = self._make_payment("inbound", amount=123.45, memo="Cobro cliente Atlas")
+        outbound = self._make_payment("outbound", amount=250.0, memo="Pago proveedor Atlas")
+        inbound_template = self._make_template(
+            "account.payment", "inbound", title="RECIBO COBRO ATLAS"
+        )
+        outbound_template = self._make_template(
+            "account.payment", "outbound", title="COMPROBANTE EGRESO ATLAS"
+        )
+        inbound_template.action_publish(test_res_id=inbound.id)
+        outbound_template.action_publish(test_res_id=outbound.id)
+        inbound_html = self._render_html(PAYMENT_ACTION, inbound)
+        self.assertIn("RECIBO COBRO ATLAS", inbound_html)
+        self.assertNotIn("COMPROBANTE EGRESO ATLAS", inbound_html)
+        self.assertIn(self.partner_a.name, inbound_html)
+        self.assertIn("123.45", inbound_html)
+        self.assertIn("Cobro cliente Atlas", inbound_html)
+        self.assertIn("Cliente", inbound_html)
+        self.assertNotIn("Facturas conciliadas", inbound_html)
+        outbound_html = self._render_html(PAYMENT_ACTION, outbound)
+        self.assertIn("COMPROBANTE EGRESO ATLAS", outbound_html)
+        self.assertNotIn("RECIBO COBRO ATLAS", outbound_html)
+        self.assertIn(self.partner_a.name, outbound_html)
+        self.assertIn("250.00", outbound_html)
+        self.assertIn("Pago proveedor Atlas", outbound_html)
+        self.assertIn("Proveedor", outbound_html)
+
+    def test_new_profiles_are_certified_and_not_offered_as_theme(self):
+        """Los nuevos perfiles aparecen certificados en el catálogo y sin opción de tema."""
+        data = self.env["atlas.report.template"].editor_bootstrap()
+        codes = {profile["code"] for profile in data["profiles"]}
+        self.assertTrue({"stock.delivery", "stock.picking", "account.payment"}.issubset(codes))
+        catalog = {item["report_name"]: item for item in data["catalog"]}
+        for report_name in (
+            "stock.report_deliveryslip",
+            "stock.report_picking",
+            "account.report_payment_receipt",
+        ):
+            item = catalog[report_name]
+            self.assertTrue(item["certified"], report_name)
+            self.assertFalse(item["theme_available"], report_name)

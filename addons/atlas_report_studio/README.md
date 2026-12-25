@@ -5,7 +5,7 @@ Permite diseñar la presentación de facturas, notas de crédito, presupuestos,
 órdenes de venta, solicitudes de cotización y órdenes de compra con vista previa
 real, versionado, publicación y rollback, sin escribir QWeb ni código.
 
-- **Versión:** `19.0.1.1.0`
+- **Versión:** `19.0.1.2.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `web`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -50,6 +50,9 @@ instalado. El perfil de ticket POS se instala con el addon puente
 | `sale.order` | Presupuesto, orden de venta, factura proforma | `sale.report_saleorder`, `sale.report_saleorder_pro_forma` | Presupuesto y orden se distinguen por estado; la proforma por su acción propia |
 | `purchase.order` | Solicitud de cotización (RFQ), orden de compra | `purchase.report_purchaseorder` | RFQ para borrador/enviada/por aprobar; OC para el resto |
 | `purchase.quotation` | RFQ corto sin precios | `purchase.report_purchasequotation` | Descripción, fecha esperada y cantidad |
+| `stock.delivery` | Remisión / nota de entrega, comprobante de recepción | `stock.report_deliveryslip` | Variantes por tipo de operación (salida/entrada); cantidades, lote/serie en entregas validadas, backorders y firmas |
+| `stock.picking` | Operaciones de picking | `stock.report_picking` | Productos, demanda, hecho, ubicaciones origen/destino e instrucciones |
+| `account.payment` | Recibo de pago (cobro), recibo de pago (egreso) | `account.report_payment_receipt` | Importe destacado, método, diario, concepto y facturas conciliadas |
 | `pos.receipt` | Ticket POS no fiscal | Componente OWL `point_of_sale.OrderReceipt` | Se instala con `atlas_report_studio_pos`; ver su README |
 | `theme.generic` | Tema visual por CSS | Cualquier reporte documental no certificado y elegible | Conserva intacta la plantilla QWeb original y todas sus herencias |
 
@@ -90,7 +93,8 @@ por CSS**:
   para reportes**, con vista previa, versionado, publicación, rollback,
   prioridad, archivo y borrado igual que un formato certificado.
 - No se ofrece para reportes certificados (esos usan su editor completo), ni
-  para etiquetas, códigos de barras, badges, reportes de hash/integridad,
+  para etiquetas, códigos de barras, badges, paquetes, reportes de
+  hash/integridad, documentación técnica (overview/reference),
   previsualizaciones técnicas ni el reporte de factura original de proveedor.
 - La variante del tema es el `report_name` del reporte original. El formato de
   papel se puede sobrescribir con el campo **Formato de papel**.
@@ -169,6 +173,9 @@ La suite se ejecuta en CI con `account`, `sale_management`, `purchase_stock`,
 - modo tema: elegibilidad del catálogo, CSS seguro, inyección HTML/PDF,
   borrador frente a producción, prioridad, archivo, duplicado, versiones y
   limpieza de acciones técnicas;
+- perfiles de inventario y pagos: remisión/recepción por tipo de operación,
+  entrega validada con lote/serie, opciones de columnas, picking operations y
+  recibos de cobro/egreso;
 - perfil POS: especificación, entrega al POS, prioridad, archivo y vista previa.
 
 La prueba `TestAtlasReportUI` (etiqueta `atlas_report_ui`) abre el editor en un
@@ -197,8 +204,12 @@ resto de Odoo.
   no reordena secciones, no cambia textos ni etiquetas del reporte original y no
   rediseña su estructura. Para un rediseño completo se requiere un perfil
   certificado adicional.
-- Etiquetas, códigos de barras, badges, reportes de hash/integridad y documentos
-  técnicos quedan fuera del modo tema por no ser documentos de página completa.
+- Etiquetas, códigos de barras, badges, paquetes, reportes de hash/integridad y
+  documentación técnica quedan fuera del modo tema por no ser documentos de
+  página completa.
+- La remisión certificada y las operaciones de picking usan una tabla propia de
+  productos/cantidades/ubicaciones; no replican las agrupaciones avanzadas de
+  paquetes del reporte original de Odoo.
 - El modo tema inyecta CSS en el HTML final; si un reporte de terceros no
   envuelve su salida en un documento HTML con `<head>`, el estilo se antepone al
   contenido y puede no aplicarse.

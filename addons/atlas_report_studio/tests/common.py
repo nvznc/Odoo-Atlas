@@ -19,6 +19,7 @@ class AtlasReportCommon(AccountTestInvoicingCommon):
             "atlas_report_studio.group_report_designer",
             "sales_team.group_sale_manager",
             "purchase.group_purchase_manager",
+            "stock.group_stock_manager",
             "point_of_sale.group_pos_manager",
         )
         group_ids = []
@@ -43,10 +44,97 @@ class AtlasReportCommon(AccountTestInvoicingCommon):
                 "default_code": "ATLAS-SERV",
             }
         )
+        cls.stock_product = cls.env["product.product"].create(
+            {
+                "name": "Producto Almacén Atlas",
+                "type": "consu",
+                "is_storable": True,
+                "list_price": 25.0,
+                "standard_price": 15.0,
+                "sale_ok": True,
+                "purchase_ok": True,
+                "default_code": "ATLAS-ALM",
+            }
+        )
 
     # ------------------------------------------------------------------
     # Documentos
     # ------------------------------------------------------------------
+    def _get_warehouse(self):
+        """Devuelve o crea un almacén para la compañía de la prueba."""
+        warehouse = (
+            self.env["stock.warehouse"]
+            .sudo()
+            .search([("company_id", "=", self.company.id)], limit=1)
+        )
+        if not warehouse:
+            warehouse = (
+                self.env["stock.warehouse"]
+                .sudo()
+                .create(
+                    {
+                        "name": "Almacén Atlas Pruebas",
+                        "code": "WHA",
+                        "company_id": self.company.id,
+                    }
+                )
+            )
+        return warehouse
+
+    def _make_picking(
+        self,
+        direction: str = "outgoing",
+        *,
+        confirm: bool = False,
+        done: bool = False,
+        quantity: float = 2.0,
+        partner=None,
+        origin: str = "SO-ALMACEN-ATLAS",
+    ):
+        """Crea un picking de salida o entrada, opcionalmente confirmado o validado."""
+        warehouse = self._get_warehouse()
+        env = self.env
+        if direction == "incoming":
+            picking_type = warehouse.in_type_id
+            location = env.ref("stock.stock_location_suppliers")
+            destination = warehouse.lot_stock_id
+        else:
+            picking_type = warehouse.out_type_id
+            location = warehouse.lot_stock_id
+            destination = env.ref("stock.stock_location_customers")
+        picking = (
+            env["stock.picking"]
+            .sudo()
+            .create(
+                {
+                    "picking_type_id": picking_type.id,
+                    "location_id": location.id,
+                    "location_dest_id": destination.id,
+                    "partner_id": (partner or self.partner_a).id,
+                    "origin": origin,
+                    "move_ids": [
+                        (
+                            0,
+                            0,
+                            {
+                                "product_id": self.stock_product.id,
+                                "product_uom_qty": quantity,
+                                "product_uom": self.stock_product.uom_id.id,
+                                "location_id": location.id,
+                                "location_dest_id": destination.id,
+                            },
+                        )
+                    ],
+                }
+            )
+        )
+        if confirm or done:
+            picking.action_confirm()
+        if done:
+            picking.move_ids.write({"quantity": quantity, "picked": True})
+            picking.button_validate()
+        return picking
+
     def _make_invoice(
         self,
         move_type: str = "out_invoice",

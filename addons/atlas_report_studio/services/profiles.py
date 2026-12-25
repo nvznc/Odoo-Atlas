@@ -38,6 +38,9 @@ THEME_EXCLUDED_MARKERS = (
     "label",
     "barcode",
     "badge",
+    "package",
+    "overview",
+    "reference",
     "hash_integrity",
     "preview",
     "original_vendor_bill",
@@ -463,11 +466,12 @@ class ReportProfile:
   <table class="atlas-header-table"><tr>
     <td class="atlas-header-main">
       <div class="atlas-title">{title}</div>
-      <div class="atlas-doc-name"><span t-field="o.name"/></div>
+      <div class="atlas-doc-name"><span t-out="o.name or o.display_name"/></div>
     </td>
     <td class="atlas-header-side">
       <div t-if="o.state == 'draft'" class="atlas-badge">{draft}</div>
-      <div t-if="o.state == 'cancel'" class="atlas-badge atlas-badge-cancel">{cancelled}</div>
+      <div t-if="o.state in ('cancel', 'canceled')"
+           class="atlas-badge atlas-badge-cancel">{cancelled}</div>
     </td>
   </tr></table>
 </div>
@@ -1512,6 +1516,657 @@ class PurchaseQuotationProfile(ReportProfile):
 """
 
 
+class StockDeliveryProfile(ReportProfile):
+    """Remisiones/notas de entrega y comprobantes de recepción de inventario."""
+
+    code = "stock.delivery"
+    name = "Remisiones y recepciones (Inventario)"
+    area = "Inventario"
+    model = "stock.picking"
+    source_report_names = ("stock.report_deliveryslip",)
+    variants = (
+        {"code": "delivery", "label": "Remisión / nota de entrega", "title": "Nota de entrega"},
+        {
+            "code": "receipt",
+            "label": "Comprobante de recepción",
+            "title": "Comprobante de recepción",
+        },
+    )
+    labels = {
+        "partner": ("Cliente / Proveedor", ""),
+        "origin": ("Origen", ""),
+        "shipping_date": ("Fecha de envío", ""),
+        "operator": ("Operador", ""),
+        "warehouse": ("Almacén", ""),
+        "product": ("Producto", ""),
+        "ordered": ("Solicitado", ""),
+        "delivered": ("Entregado", ""),
+        "lot": ("Lote / Serie", ""),
+        "quantity": ("Cantidad", ""),
+        "no_lines": ("Sin productos", "Sin productos para mostrar."),
+        "backorders": ("Cantidades pendientes por entregar", ""),
+        "received_by": ("Recibido por", ""),
+        "shipped_by": ("Despachado por", ""),
+        "draft": ("Estado borrador", "BORRADOR"),
+        "cancelled": ("Estado cancelado", "CANCELADO"),
+    }
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título, número y estado."},
+        {"key": "parties", "label": "Cliente / Proveedor", "help": "Datos del contacto."},
+        {
+            "key": "meta",
+            "label": "Datos del traslado",
+            "help": "Origen, fecha, operador y almacén.",
+        },
+        {
+            "key": "lines",
+            "label": "Detalle de productos",
+            "help": "Cantidades solicitadas/entregadas o líneas entregadas con lote.",
+            "options": (
+                {
+                    "key": "show_sku",
+                    "label": "Mostrar código de producto",
+                    "type": "bool",
+                    "default": True,
+                },
+                {
+                    "key": "show_lots",
+                    "label": "Mostrar lote/serie en líneas entregadas",
+                    "type": "bool",
+                    "default": True,
+                },
+            ),
+        },
+        {
+            "key": "backorder",
+            "label": "Cantidades pendientes",
+            "help": "Tabla de entregas pendientes (backorders).",
+            "options": (
+                {
+                    "key": "show_sku",
+                    "label": "Mostrar código de producto",
+                    "type": "bool",
+                    "default": True,
+                },
+            ),
+        },
+        {"key": "signature", "label": "Firmas", "help": "Líneas de recibido y despachado."},
+    )
+    _CODE_BY_VARIANT = {"delivery": "outgoing", "receipt": "incoming"}
+
+    def _picking_code(self, variant_code: str) -> str | None:
+        return self._CODE_BY_VARIANT.get(variant_code)
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """La variante depende del tipo de operación del picking."""
+        code = self._picking_code(variant_code)
+        return bool(
+            code
+            and source_report_name == "stock.report_deliveryslip"
+            and doc.picking_type_id.code == code
+        )
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Coincidencia por código de tipo de operación para vista previa."""
+        return doc.picking_type_id.code == self._picking_code(variant_code)
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Devuelve los pickings de salida o entrada de la compañía."""
+        code = self._picking_code(variant_code)
+        if not code:
+            return env["stock.picking"].sudo().browse()
+        return (
+            env["stock.picking"]
+            .sudo()
+            .search(
+                [
+                    ("company_id", "=", company.id),
+                    ("picking_type_id.code", "=", code),
+                ],
+                order="id desc",
+                limit=limit,
+            )
+        )
+
+    def render_section(self, key: str, options: dict[str, Any]) -> str:
+        """Genera cada sección de remisión o recepción."""
+        if key == "header":
+            return self._header_xml()
+        if key == "parties":
+            default = "Proveedor" if self.variant_code == "receipt" else "Cliente"
+            return self._parties_xml(primary_label=self._label("partner", default))
+        if key == "meta":
+            return self._meta_xml(self._meta_cells())
+        if key == "lines":
+            return self._lines_xml(options)
+        if key == "backorder":
+            return self._backorder_xml(options)
+        if key == "signature":
+            return self._signature_xml()
+        return super().render_section(key, options)
+
+    def _meta_cells(self) -> list[tuple[str, str]]:
+        date_xml = (
+            '<span t-if="o.state == \'done\' and o.date_done" t-field="o.date_done" '
+            't-options=\'{"widget": "date"}\'/>'
+            '<span t-elif="o.scheduled_date" t-field="o.scheduled_date" '
+            't-options=\'{"widget": "date"}\'/>'
+            '<span t-else="" class="atlas-empty">—</span>'
+        )
+        return [
+            (self._label("origin", "Origen"), self._text_value("o.origin")),
+            (self._label("shipping_date", "Fecha de envío"), date_xml),
+            (self._label("operator", "Operador"), self._text_value("o.user_id.name")),
+            (
+                self._label("warehouse", "Almacén"),
+                self._text_value("o.picking_type_id.warehouse_id.name"),
+            ),
+        ]
+
+    def _sku_xml(self, record_var: str) -> str:
+        return (
+            f'<span t-if="{record_var}.product_id.default_code" class="atlas-sku">'
+            f'[<t t-out="{record_var}.product_id.default_code"/>]</span> '
+        )
+
+    def _lines_xml(self, options: dict[str, Any]) -> str:
+        product = esc(self._label("product", "Producto"))
+        ordered = esc(self._label("ordered", "Solicitado"))
+        delivered = esc(self._label("delivered", "Entregado"))
+        lot = esc(self._label("lot", "Lote / Serie"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        empty = esc(self._label("no_lines", "Sin productos para mostrar."))
+        sku = self._sku_xml("move") if options.get("show_sku") else ""
+        sku_line = self._sku_xml("move_line") if options.get("show_sku") else ""
+        lot_th = f'<th class="text-end">{lot}</th>' if options.get("show_lots") else ""
+        lot_td = ""
+        if options.get("show_lots"):
+            lot_td = (
+                '<td class="text-end">'
+                '<span t-if="move_line.lot_id" t-field="move_line.lot_id.name"/>'
+                '<span t-elif="move_line.lot_name" t-out="move_line.lot_name"/>'
+                "</td>"
+            )
+        return f"""
+<t t-set="atlas_pending" t-value="o.state != 'done'"/>
+<t t-if="atlas_pending">
+  <t t-set="atlas_lines" t-value="o.move_ids.filtered(lambda m: m.product_uom_qty)"/>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{product}</th>
+      <th class="text-end">{ordered}</th>
+      <th class="text-end">{delivered}</th>
+    </tr></thead>
+    <tbody>
+      <tr t-if="not atlas_lines">
+        <td colspan="3" class="text-center atlas-empty">{empty}</td>
+      </tr>
+      <tr t-foreach="atlas_lines" t-as="move">
+        <td>{sku}<span t-out="move.product_id.name"/>
+          <t t-if="move.description_picking and move.description_picking != move.product_id.name">
+            <div t-if="move.description_picking != move.product_id.display_name"
+                 class="atlas-note">
+              <span t-out="move.description_picking" t-options='{{"widget": "text"}}'/>
+            </div>
+          </t>
+        </td>
+        <td class="text-end text-nowrap">
+          <span t-field="move.product_uom_qty"/>
+          <span t-field="move.product_uom" groups="uom.group_uom"/>
+        </td>
+        <td class="text-end text-nowrap">
+          <span t-field="move.quantity"/>
+          <span t-field="move.product_uom" groups="uom.group_uom"/>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</t>
+<t t-else="">
+  <t t-set="atlas_lines" t-value="o.move_line_ids"/>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{product}</th>
+      {lot_th}
+      <th class="text-end">{quantity}</th>
+    </tr></thead>
+    <tbody>
+      <tr t-if="not atlas_lines">
+        <td colspan="3" class="text-center atlas-empty">{empty}</td>
+      </tr>
+      <tr t-foreach="atlas_lines" t-as="move_line">
+        <td>{sku_line}<span t-out="move_line.product_id.name"/></td>
+        {lot_td}
+        <td class="text-end text-nowrap">
+          <span t-field="move_line.quantity"/>
+          <span t-field="move_line.product_uom_id" groups="uom.group_uom"/>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</t>
+"""
+
+    def _backorder_xml(self, options: dict[str, Any]) -> str:
+        product = esc(self._label("product", "Producto"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        title = esc(self._label("backorders", "Cantidades pendientes por entregar"))
+        sku = self._sku_xml("move") if options.get("show_sku") else ""
+        return f"""
+<t t-set="atlas_backorders"
+   t-value="o.backorder_ids.filtered(lambda x: x.state not in ('done', 'cancel'))"/>
+<t t-set="atlas_backorder_lines"
+   t-value="atlas_backorders.mapped('move_ids').filtered(lambda m: m.product_uom_qty)"/>
+<div t-if="atlas_backorder_lines">
+  <div class="atlas-section-title">{title}</div>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{product}</th>
+      <th class="text-end">{quantity}</th>
+    </tr></thead>
+    <tbody>
+      <tr t-foreach="atlas_backorder_lines" t-as="move">
+        <td>{sku}<span t-out="move.product_id.name"/></td>
+        <td class="text-end text-nowrap">
+          <span t-field="move.product_uom_qty"/>
+          <span t-field="move.product_uom" groups="uom.group_uom"/>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+"""
+
+    def _signature_xml(self) -> str:
+        received = esc(self._label("received_by", "Recibido por"))
+        shipped = esc(self._label("shipped_by", "Despachado por"))
+        return f"""
+<table class="atlas-signatures">
+  <tr>
+    <td style="width: 48%;">
+      <div class="atlas-signature-line"></div>
+      <div class="atlas-signature-caption">{received}</div>
+    </td>
+    <td style="width: 4%;"></td>
+    <td style="width: 48%;">
+      <div class="atlas-signature-line"></div>
+      <div class="atlas-signature-caption">{shipped}</div>
+    </td>
+  </tr>
+</table>
+"""
+
+
+class StockPickingProfile(ReportProfile):
+    """Operaciones de picking (lista de movimientos y ubicaciones)."""
+
+    code = "stock.picking"
+    name = "Operaciones de picking (Inventario)"
+    area = "Inventario"
+    model = "stock.picking"
+    source_report_names = ("stock.report_picking",)
+    variants = (
+        {
+            "code": "operations",
+            "label": "Operaciones de picking",
+            "title": "Operaciones de picking",
+        },
+    )
+    labels = {
+        "partner": ("Cliente / Contacto", "Cliente / Contacto"),
+        "warehouse": ("Almacén", "Almacén"),
+        "origin": ("Origen", "Origen"),
+        "date": ("Fecha", "Fecha"),
+        "operator": ("Operador", "Operador"),
+        "state": ("Estado", "Estado"),
+        "product": ("Producto", "Producto"),
+        "demand": ("Demanda", "Demanda"),
+        "done": ("Hecho", "Hecho"),
+        "from": ("Desde", "Desde"),
+        "to": ("Hasta", "Hasta"),
+        "instructions": ("Instrucciones", "Instrucciones"),
+        "no_lines": ("Sin movimientos", "Sin movimientos para mostrar."),
+        "draft": ("Estado borrador", "BORRADOR"),
+        "cancelled": ("Estado cancelado", "CANCELADO"),
+    }
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título, número y estado."},
+        {
+            "key": "parties",
+            "label": "Contacto y almacén",
+            "help": "Contacto y almacén del picking.",
+        },
+        {
+            "key": "meta",
+            "label": "Datos de la operación",
+            "help": "Origen, fecha, operador y estado.",
+        },
+        {
+            "key": "lines",
+            "label": "Movimientos",
+            "help": "Productos, cantidades y ubicaciones de origen/destino.",
+            "options": (
+                {
+                    "key": "show_sku",
+                    "label": "Mostrar código de producto",
+                    "type": "bool",
+                    "default": True,
+                },
+                {
+                    "key": "show_demand",
+                    "label": "Mostrar columna Demanda",
+                    "type": "bool",
+                    "default": True,
+                },
+                {
+                    "key": "show_locations",
+                    "label": "Mostrar ubicaciones Desde/Hasta",
+                    "type": "bool",
+                    "default": True,
+                },
+            ),
+        },
+        {"key": "instructions", "label": "Instrucciones", "help": "Instrucciones de la operación."},
+    )
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """Coincide con la acción de operaciones de picking."""
+        return source_report_name == "stock.report_picking" and variant_code == "operations"
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Cualquier picking corresponde a la variante de operaciones."""
+        return variant_code == "operations"
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Devuelve los pickings de la compañía para la vista previa."""
+        return (
+            env["stock.picking"]
+            .sudo()
+            .search([("company_id", "=", company.id)], order="id desc", limit=limit)
+        )
+
+    def render_section(self, key: str, options: dict[str, Any]) -> str:
+        """Genera cada sección de operaciones de picking."""
+        if key == "header":
+            return self._header_xml()
+        if key == "parties":
+            return self._parties_xml()
+        if key == "meta":
+            return self._meta_xml(self._meta_cells())
+        if key == "lines":
+            return self._lines_xml(options)
+        if key == "instructions":
+            return self._instructions_xml()
+        return super().render_section(key, options)
+
+    def _parties_xml(self) -> str:
+        partner_label = esc(self._label("partner", "Cliente / Contacto"))
+        warehouse_label = esc(self._label("warehouse", "Almacén"))
+        primary = f"""
+<td class="atlas-party"
+    t-att-style="'width: 48%;' if o.picking_type_id.warehouse_id else 'width: 100%;'">
+  <div class="atlas-kicker">{partner_label}</div>
+  {self._contact_xml("o.partner_id")}
+</td>"""
+        secondary = f"""
+<td t-if="o.picking_type_id.warehouse_id"
+    class="atlas-party atlas-party-secondary" style="width: 48%;">
+  <div class="atlas-kicker">{warehouse_label}</div>
+  <div t-if="o.picking_type_id.warehouse_id.partner_id">
+    {self._contact_xml("o.picking_type_id.warehouse_id.partner_id")}
+  </div>
+  <div t-else="" class="atlas-note">
+    <span t-out="o.picking_type_id.warehouse_id.name"/>
+  </div>
+</td>"""
+        return f'<table class="atlas-parties"><tr>{primary}{secondary}</tr></table>'
+
+    def _meta_cells(self) -> list[tuple[str, str]]:
+        date_xml = (
+            '<span t-if="o.state == \'done\' and o.date_done" t-field="o.date_done" '
+            't-options=\'{"widget": "date"}\'/>'
+            '<span t-elif="o.scheduled_date" t-field="o.scheduled_date" '
+            't-options=\'{"widget": "date"}\'/>'
+            '<span t-else="" class="atlas-empty">—</span>'
+        )
+        return [
+            (self._label("origin", "Origen"), self._text_value("o.origin")),
+            (self._label("date", "Fecha"), date_xml),
+            (self._label("operator", "Operador"), self._text_value("o.user_id.name")),
+            (self._label("state", "Estado"), '<span t-field="o.state"/>'),
+        ]
+
+    def _lines_xml(self, options: dict[str, Any]) -> str:
+        product = esc(self._label("product", "Producto"))
+        demand = esc(self._label("demand", "Demanda"))
+        done = esc(self._label("done", "Hecho"))
+        origin = esc(self._label("from", "Desde"))
+        destination = esc(self._label("to", "Hasta"))
+        empty = esc(self._label("no_lines", "Sin movimientos para mostrar."))
+        sku = self._sku_xml("move") if options.get("show_sku") else ""
+        demand_th = f'<th class="text-end">{demand}</th>' if options.get("show_demand") else ""
+        demand_td = ""
+        if options.get("show_demand"):
+            demand_td = (
+                '<td class="text-end text-nowrap">'
+                '<span t-field="move.product_uom_qty"/>'
+                '<span t-field="move.product_uom" groups="uom.group_uom"/>'
+                "</td>"
+            )
+        location_th = ""
+        location_td = ""
+        colspan = 2 + int(bool(options.get("show_demand")))
+        if options.get("show_locations"):
+            location_th = (
+                f'<th class="text-start">{origin}</th><th class="text-start">{destination}</th>'
+            )
+            location_td = (
+                '<td><span t-out="move.location_id.display_name"/></td>'
+                '<td><span t-out="move.location_dest_id.display_name"/></td>'
+            )
+            colspan += 2
+        return f"""
+<t t-set="atlas_lines"
+   t-value="o.move_ids.filtered(lambda m: m.product_uom_qty or m.quantity)"/>
+<table class="table atlas-lines">
+  <thead><tr>
+    <th class="text-start">{product}</th>
+    {demand_th}
+    <th class="text-end">{done}</th>
+    {location_th}
+  </tr></thead>
+  <tbody>
+    <tr t-if="not atlas_lines">
+      <td colspan="{colspan}" class="text-center atlas-empty">{empty}</td>
+    </tr>
+    <tr t-foreach="atlas_lines" t-as="move">
+      <td>{sku}<span t-out="move.product_id.name"/>
+        <t t-if="move.description_picking and move.description_picking != move.product_id.name">
+          <div t-if="move.description_picking != move.product_id.display_name"
+               class="atlas-note">
+            <span t-out="move.description_picking" t-options='{{"widget": "text"}}'/>
+          </div>
+        </t>
+      </td>
+      {demand_td}
+      <td class="text-end text-nowrap">
+        <span t-field="move.quantity"/>
+        <span t-field="move.product_uom" groups="uom.group_uom"/>
+      </td>
+      {location_td}
+    </tr>
+  </tbody>
+</table>
+"""
+
+    def _sku_xml(self, record_var: str) -> str:
+        return (
+            f'<span t-if="{record_var}.product_id.default_code" class="atlas-sku">'
+            f'[<t t-out="{record_var}.product_id.default_code"/>]</span> '
+        )
+
+    def _instructions_xml(self) -> str:
+        title = esc(self._label("instructions", "Instrucciones"))
+        return f"""
+<div t-if="o.picking_warning_text">
+  <div class="atlas-section-title">{title}</div>
+  <div class="atlas-note"><span t-field="o.picking_warning_text"/></div>
+</div>
+"""
+
+
+class AccountPaymentProfile(ReportProfile):
+    """Recibos de pago de cliente (cobro) y de proveedor (egreso)."""
+
+    code = "account.payment"
+    name = "Recibos de pago (Contabilidad)"
+    area = "Contabilidad"
+    model = "account.payment"
+    source_report_names = ("account.report_payment_receipt",)
+    variants = (
+        {"code": "inbound", "label": "Recibo de pago (cobro)", "title": "Recibo de pago"},
+        {
+            "code": "outbound",
+            "label": "Recibo de pago (egreso)",
+            "title": "Comprobante de pago",
+        },
+    )
+    labels = {
+        "partner": ("Cliente / Proveedor", ""),
+        "date": ("Fecha", "Fecha"),
+        "method": ("Método de pago", "Método de pago"),
+        "journal": ("Diario", "Diario"),
+        "memo": ("Concepto", "Concepto"),
+        "amount": ("Importe del pago", "Importe del pago"),
+        "invoices": ("Facturas conciliadas", "Facturas conciliadas"),
+        "document": ("Documento", "Documento"),
+        "invoice_date": ("Fecha", "Fecha"),
+        "reference": ("Referencia", "Referencia"),
+        "total": ("Total", "Total"),
+        "balance": ("Saldo pendiente", "Saldo pendiente"),
+        "draft": ("Estado borrador", "BORRADOR"),
+        "cancelled": ("Estado cancelado", "CANCELADO"),
+    }
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título, número y estado."},
+        {"key": "parties", "label": "Cliente / Proveedor", "help": "Datos del contacto."},
+        {"key": "meta", "label": "Datos del pago", "help": "Fecha, método, diario y concepto."},
+        {"key": "amount", "label": "Importe", "help": "Importe del pago en su moneda."},
+        {
+            "key": "invoices",
+            "label": "Facturas conciliadas",
+            "help": "Facturas o bills conciliadas.",
+        },
+    )
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """La variante coincide con el tipo de pago (cobro o egreso)."""
+        return (
+            source_report_name == "account.report_payment_receipt"
+            and doc.payment_type == variant_code
+        )
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Coincidencia por tipo de pago para vista previa y publicación."""
+        return doc.payment_type == variant_code
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Pagos de la compañía del tipo solicitado."""
+        return (
+            env["account.payment"]
+            .sudo()
+            .search(
+                [
+                    ("company_id", "=", company.id),
+                    ("payment_type", "=", variant_code),
+                ],
+                order="id desc",
+                limit=limit,
+            )
+        )
+
+    def render_section(self, key: str, options: dict[str, Any]) -> str:
+        """Genera cada sección del recibo de pago."""
+        if key == "header":
+            return self._header_xml()
+        if key == "parties":
+            default = "Cliente" if self.variant_code == "inbound" else "Proveedor"
+            return self._parties_xml(primary_label=self._label("partner", default))
+        if key == "meta":
+            cells = [
+                (self._label("date", "Fecha"), self._date_value("o.date")),
+                (
+                    self._label("method", "Método de pago"),
+                    self._text_value("o.payment_method_line_id.name"),
+                ),
+                (
+                    self._label("journal", "Diario"),
+                    self._text_value("o.journal_id.name"),
+                ),
+                (
+                    self._label("memo", "Concepto"),
+                    self._text_value("o.memo or o.name"),
+                ),
+            ]
+            return self._meta_xml(cells)
+        if key == "amount":
+            return self._amount_xml()
+        if key == "invoices":
+            return self._invoices_xml()
+        return super().render_section(key, options)
+
+    def _amount_xml(self) -> str:
+        label = esc(self._label("amount", "Importe del pago"))
+        return f"""
+<div class="atlas-amount-box">
+  <div class="atlas-amount-label">{label}</div>
+  <div class="atlas-amount-value">
+    <span t-field="o.amount"
+          t-options='{{"widget": "monetary", "display_currency": o.currency_id}}'/>
+  </div>
+</div>
+"""
+
+    def _invoices_xml(self) -> str:
+        title = esc(self._label("invoices", "Facturas conciliadas"))
+        document = esc(self._label("document", "Documento"))
+        invoice_date = esc(self._label("invoice_date", "Fecha"))
+        reference = esc(self._label("reference", "Referencia"))
+        total = esc(self._label("total", "Total"))
+        balance = esc(self._label("balance", "Saldo pendiente"))
+        return f"""
+<t t-set="atlas_invoices"
+   t-value="o.reconciled_invoice_ids or o.reconciled_bill_ids"/>
+<div t-if="atlas_invoices">
+  <div class="atlas-section-title">{title}</div>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{document}</th>
+      <th class="text-start">{invoice_date}</th>
+      <th class="text-start">{reference}</th>
+      <th class="text-end">{total}</th>
+      <th class="text-end">{balance}</th>
+    </tr></thead>
+    <tbody>
+      <tr t-foreach="atlas_invoices" t-as="inv">
+        <td><span t-field="inv.name"/></td>
+        <td><span t-field="inv.invoice_date"/></td>
+        <td><span t-out="inv.ref or ''"/></td>
+        <td class="text-end text-nowrap">
+          <span t-field="inv.amount_total"
+                t-options='{{"widget": "monetary", "display_currency": inv.currency_id}}'/>
+        </td>
+        <td class="text-end text-nowrap">
+          <span t-field="inv.amount_residual"
+                t-options='{{"widget": "monetary", "display_currency": inv.currency_id}}'/>
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+"""
+
+
 THEME_SECTION: dict[str, Any] = {
     "key": "theme",
     "label": "Opciones del tema",
@@ -1623,6 +2278,9 @@ PROFILE_CLASSES: tuple[type[ReportProfile], ...] = (
     SaleOrderProfile,
     PurchaseOrderProfile,
     PurchaseQuotationProfile,
+    StockDeliveryProfile,
+    StockPickingProfile,
+    AccountPaymentProfile,
     GenericThemeProfile,
 )
 
