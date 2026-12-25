@@ -241,7 +241,8 @@
                                         </select>
                                     </label>
                                 </div>
-                                <label class="o_atlas_rs_field" t-if="!state.template.client_side">
+                                <label class="o_atlas_rs_field"
+                                       t-if="!state.template.client_side and !state.template.theme_mode">
                                     <span>Título del documento</span>
                                     <input class="o_input" type="text" maxlength="120"
                                            t-att-value="state.draftSpec.title" t-on-input="setTitle"/>
@@ -290,6 +291,11 @@
                                 El ticket POS usa ajustes seguros sobre el recibo de Odoo 19:
                                 cabecera, pie, color de acento y visibilidad del sello de Odoo.
                                 El formato fiscal TFHKA no se modifica.
+                            </p>
+                            <p class="o_atlas_rs_help" t-elif="state.template.theme_mode">
+                                El tema aplica colores, tipografía y densidad sobre el reporte
+                                original sin reemplazar su estructura ni sus herencias. Los
+                                importes, textos legales y campos del documento no cambian.
                             </p>
                             <p class="o_atlas_rs_help" t-else="">
                                 Los importes, impuestos y textos legales siempre provienen de Odoo.
@@ -376,12 +382,18 @@
                                     </div>
                                 </label>
                             </div>
+                            <div class="o_atlas_rs_empty_small"
+                                 t-if="!currentProfile or !currentProfile.labels.length">
+                                Este formato no tiene etiquetas de texto editables. Use la pestaña
+                                Secciones para ajustar sus opciones.
+                            </div>
                         </t>
 
                         <t t-if="state.activeTab === 'catalog'">
                             <p class="o_atlas_rs_help">
-                                Reportes documentales instalados. Los certificados se editan desde
-                                Atlas Formatos; los demás quedan para la fase de temas y extensión.
+                                Reportes documentales instalados. Los certificados tienen editor
+                                completo; los demás admiten un tema visual por CSS que conserva
+                                intacta la plantilla original.
                             </p>
                             <input class="o_input" type="search" placeholder="Buscar reporte…"
                                    t-model="state.catalogSearch"/>
@@ -394,11 +406,19 @@
                                             <span t-out="report.model"/> · <span t-out="report.report_name"/>
                                         </div>
                                     </div>
-                                    <span class="o_atlas_rs_badge o_atlas_rs_badge_ok" t-if="report.certified"
-                                          t-out="report.profile_label"/>
-                                    <span class="o_atlas_rs_badge o_atlas_rs_badge_muted" t-else="">
-                                        No certificado
-                                    </span>
+                                    <div class="o_atlas_rs_catalog_actions">
+                                        <span class="o_atlas_rs_badge o_atlas_rs_badge_ok"
+                                              t-if="report.certified" t-out="report.profile_label"/>
+                                        <button type="button"
+                                                class="o_atlas_rs_btn o_atlas_rs_btn_small"
+                                                t-elif="report.theme_available"
+                                                t-att-disabled="state.busy"
+                                                t-on-click="() => this.createThemeForReport(report)">
+                                            Crear tema
+                                        </button>
+                                        <span class="o_atlas_rs_badge o_atlas_rs_badge_muted"
+                                              t-else="">No disponible</span>
+                                    </div>
                                 </div>
                             </div>
                         </t>

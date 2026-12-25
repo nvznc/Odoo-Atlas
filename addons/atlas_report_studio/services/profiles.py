@@ -33,6 +33,34 @@ DEFAULT_STYLE: dict[str, Any] = {
     "compact": False,
 }
 
+THEME_PROFILE_CODE = "theme.generic"
+THEME_EXCLUDED_MARKERS = (
+    "label",
+    "barcode",
+    "badge",
+    "hash_integrity",
+    "preview",
+    "original_vendor_bill",
+)
+
+
+def report_xmlid(report: Any) -> str:
+    """Devuelve el XML ID externo de una acción de reporte, si existe."""
+    return (report.get_external_id() or {}).get(report.id) or ""
+
+
+def is_theme_eligible_action(report: Any) -> bool:
+    """Indica si un reporte documental instalado admite el modo tema por CSS."""
+    if report.report_type not in ("qweb-pdf", "qweb-html"):
+        return False
+    if not report.binding_model_id or not report.model:
+        return False
+    if (report.name or "").startswith("Atlas Formatos ("):
+        return False
+    haystack = f"{report.report_name or ''} {report_xmlid(report)}".lower()
+    return not any(marker in haystack for marker in THEME_EXCLUDED_MARKERS)
+
+
 CUSTOM_SECTION: dict[str, Any] = {
     "key": "custom",
     "label": "Texto adicional",
@@ -148,6 +176,7 @@ class ReportProfile:
     sections: tuple[dict[str, Any], ...] = ()
     labels: dict[str, tuple[str, str]] = {}
     client_side: bool = False
+    theme_only: bool = False
     totals_template: str = "account.document_tax_totals"
     include_custom_section: bool = True
 
@@ -168,6 +197,10 @@ class ReportProfile:
         raise ValidationError(
             f"La variante {variant_code!r} no existe en el formato {self.code!r}."
         )
+
+    def get_variant_label(self, env: Any, variant_code: str) -> str:
+        """Etiqueta visible de la variante para la interfaz y la ficha."""
+        return self.get_variant(variant_code)["label"]
 
     def get_section(self, section_key: str) -> dict[str, Any]:
         """Devuelve la definición de una sección."""
@@ -307,6 +340,8 @@ class ReportProfile:
             "area": self.area,
             "model": self.model,
             "client_side": self.client_side,
+            "theme_mode": bool(self.theme_only),
+            "dynamic_variants": False,
             "has_pdf": not self.client_side,
             "variants": [dict(variant) for variant in self.variants],
             "sections": [
@@ -1477,11 +1512,118 @@ class PurchaseQuotationProfile(ReportProfile):
 """
 
 
+THEME_SECTION: dict[str, Any] = {
+    "key": "theme",
+    "label": "Opciones del tema",
+    "help": "El tema aplica estilos sobre el reporte original sin reemplazar su estructura.",
+    "options": (
+        {
+            "key": "accent_headings",
+            "label": "Colorear títulos y enlaces con el color de acento",
+            "type": "bool",
+            "default": True,
+        },
+        {
+            "key": "styled_tables",
+            "label": "Aplicar color de acento a cabeceras de tablas",
+            "type": "bool",
+            "default": True,
+        },
+        {
+            "key": "highlight_totals",
+            "label": "Destacar la fila de totales",
+            "type": "bool",
+            "default": True,
+        },
+        {
+            "key": "uppercase_titles",
+            "label": "Títulos en mayúsculas",
+            "type": "bool",
+            "default": False,
+        },
+    ),
+}
+
+
+class GenericThemeProfile(ReportProfile):
+    """Tema visual por CSS para reportes documentales no certificados.
+
+    No reemplaza la plantilla QWeb: el reporte original se renderiza intacto
+    (conservando sus herencias y xpath) y el CSS del tema se inyecta en el HTML
+    final antes de generar el PDF. La variante es el ``report_name`` original.
+    """
+
+    code = THEME_PROFILE_CODE
+    name = "Tema visual para reportes"
+    area = "Temas"
+    model = ""
+    source_report_names = ()
+    variants = ()
+    labels: dict[str, tuple[str, str]] = {}
+    client_side = False
+    theme_only = True
+    include_custom_section = False
+    sections = (THEME_SECTION,)
+
+    def get_variant(self, variant_code: str) -> dict[str, str]:
+        """La variante de un tema es el nombre técnico del reporte original."""
+        if not variant_code:
+            raise ValidationError("Seleccione el reporte al que aplicará el tema.")
+        return {"code": variant_code, "label": variant_code, "title": "Tema visual"}
+
+    def metadata(self) -> dict[str, Any]:
+        """Describe el perfil de tema para el editor."""
+        data = super().metadata()
+        data["dynamic_variants"] = True
+        data["labels"] = []
+        return data
+
+    def is_available(self, env: Any) -> bool:
+        """El perfil de tema siempre está disponible."""
+        return True
+
+    def get_variant_label(self, env: Any, variant_code: str) -> str:
+        """Muestra el nombre visible de la acción de reporte original."""
+        action = (
+            env["ir.actions.report"]
+            .sudo()
+            .search([("report_name", "=", variant_code)], order="id", limit=1)
+        )
+        return (action.name or variant_code) if action else variant_code
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """El tema coincide con el reporte original completo, no por variante."""
+        return variant_code == source_report_name
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Comprueba que el documento pertenezca al modelo del reporte original."""
+        action = (
+            doc.env["ir.actions.report"]
+            .sudo()
+            .search([("report_name", "=", variant_code)], order="id", limit=1)
+        )
+        return bool(action and doc._name == action.model)
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Documentos del modelo del reporte original en la compañía."""
+        action = (
+            env["ir.actions.report"]
+            .sudo()
+            .search([("report_name", "=", variant_code)], order="id", limit=1)
+        )
+        if not action:
+            return env["ir.actions.report"].sudo().browse()
+        model = env[action.model].sudo()
+        domain = [("company_id", "=", company.id)] if "company_id" in model._fields else []
+        return model.search(domain, order="id desc", limit=limit)
+
+
 PROFILE_CLASSES: tuple[type[ReportProfile], ...] = (
     AccountInvoiceProfile,
     SaleOrderProfile,
     PurchaseOrderProfile,
     PurchaseQuotationProfile,
+    GenericThemeProfile,
 )
 
 PROFILES: dict[str, type[ReportProfile]] = {}

@@ -5,7 +5,7 @@ Permite diseñar la presentación de facturas, notas de crédito, presupuestos,
 órdenes de venta, solicitudes de cotización y órdenes de compra con vista previa
 real, versionado, publicación y rollback, sin escribir QWeb ni código.
 
-- **Versión:** `19.0.1.0.0`
+- **Versión:** `19.0.1.1.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `web`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -51,6 +51,7 @@ instalado. El perfil de ticket POS se instala con el addon puente
 | `purchase.order` | Solicitud de cotización (RFQ), orden de compra | `purchase.report_purchaseorder` | RFQ para borrador/enviada/por aprobar; OC para el resto |
 | `purchase.quotation` | RFQ corto sin precios | `purchase.report_purchasequotation` | Descripción, fecha esperada y cantidad |
 | `pos.receipt` | Ticket POS no fiscal | Componente OWL `point_of_sale.OrderReceipt` | Se instala con `atlas_report_studio_pos`; ver su README |
+| `theme.generic` | Tema visual por CSS | Cualquier reporte documental no certificado y elegible | Conserva intacta la plantilla QWeb original y todas sus herencias |
 
 Cada perfil declara un **contrato de datos**: variantes, secciones permitidas,
 etiquetas editables, opciones y reglas de selección. El editor solo puede
@@ -70,6 +71,30 @@ estilos validados.
 - Cada publicación crea una versión inmutable con spec, plantilla compilada,
   hash, autor y resultado del render de prueba.
 
+### 3.2 Modo tema visual (Fase 5)
+
+Los reportes documentales instalados que no tienen perfil certificado —por
+ejemplo entrega/remisión, picking, recepción, recibo de pago, estado de cuenta,
+orden de producción, gastos, etc.— se pueden personalizar con un **tema visual
+por CSS**:
+
+- El reporte original se sigue renderizando con su plantilla QWeb intacta, de
+  modo que todas las herencias y xpath de Odoo y de otros addons siguen
+  funcionando.
+- El compilador genera un CSS con valores validados (colores hexadecimales,
+  tipografía de lista blanca, tamaño y opciones booleanas) y el render lo inyecta
+  antes de `</head>` en el HTML final, tanto en HTML como en PDF.
+- Opciones del tema: colorear títulos y enlaces, cabeceras de tablas con color
+  de acento, resaltar totales, títulos en mayúsculas y tablas compactas.
+- Se puede crear desde **Catálogo → Crear tema**, desde **Nuevo → Tema visual
+  para reportes**, con vista previa, versionado, publicación, rollback,
+  prioridad, archivo y borrado igual que un formato certificado.
+- No se ofrece para reportes certificados (esos usan su editor completo), ni
+  para etiquetas, códigos de barras, badges, reportes de hash/integridad,
+  previsualizaciones técnicas ni el reporte de factura original de proveedor.
+- La variante del tema es el `report_name` del reporte original. El formato de
+  papel se puede sobrescribir con el campo **Formato de papel**.
+
 ## 4. Editor
 
 - **Panel izquierdo:** formatos de la compañía y creación de un borrador nuevo
@@ -83,8 +108,9 @@ estilos validados.
   - **Secciones:** activar/desactivar, subir/bajar y opciones por sección
     (código de producto, descuento, impuestos, texto adicional, firma).
   - **Textos:** etiquetas visibles con valor automático de respaldo.
-  - **Catálogo:** reportes documentales instalados; los certificados se marcan
-    como editables y el resto queda identificado como no certificado.
+  - **Catálogo:** reportes documentales instalados; los certificados muestran su
+    perfil, los no certificados elegibles ofrecen **Crear tema** y el resto
+    (etiquetas, códigos, documentos técnicos) queda como no disponible.
 - **Historial:** lista versiones publicadas y permite cargar una versión
   anterior en el borrador de trabajo. La versión en producción no cambia hasta
   publicar de nuevo.
@@ -99,6 +125,9 @@ estilos validados.
   longitudes acotados. Todo texto de usuario se escapa en el XML compilado.
 - El XML generado se valida con `lxml` y se rechazan directivas `t-raw`, `t-js`
   y `t-call-assets`.
+- En modo tema el CSS se construye solo con colores validados, tipografía de
+  lista blanca, tamaños acotados y opciones booleanas; el texto del usuario
+  nunca se inserta en el CSS.
 - Los importes, impuestos, totales y textos legales siempre provienen de campos
   computados de Odoo.
 - Auditoría inmutable de creación, edición, publicación, archivo, reactivación,
@@ -137,6 +166,9 @@ La suite se ejecuta en CI con `account`, `sale_management`, `purchase_stock`,
   compañía, duplicado y limpieza de artefactos;
 - render real de cada variante contable, ventas y compras;
 - regresión de filas de descuento global de `product_custom_margin`;
+- modo tema: elegibilidad del catálogo, CSS seguro, inyección HTML/PDF,
+  borrador frente a producción, prioridad, archivo, duplicado, versiones y
+  limpieza de acciones técnicas;
 - perfil POS: especificación, entrega al POS, prioridad, archivo y vista previa.
 
 La prueba `TestAtlasReportUI` (etiqueta `atlas_report_ui`) abre el editor en un
@@ -161,10 +193,15 @@ resto de Odoo.
 
 ## 8. Limitaciones conocidas
 
-- **Fase 5:** los reportes no certificados del catálogo (remisiones, recepción,
-  inventario, pagos, estados de cuenta, producción, etiquetas, etc.) no se
-  rediseñan todavía; se listan en el catálogo y se puede implementar su perfil
-  certificado o modo tema por iteración.
+- El **modo tema** personaliza colores, tipografía y densidad de tablas, pero
+  no reordena secciones, no cambia textos ni etiquetas del reporte original y no
+  rediseña su estructura. Para un rediseño completo se requiere un perfil
+  certificado adicional.
+- Etiquetas, códigos de barras, badges, reportes de hash/integridad y documentos
+  técnicos quedan fuera del modo tema por no ser documentos de página completa.
+- El modo tema inyecta CSS en el HTML final; si un reporte de terceros no
+  envuelve su salida en un documento HTML con `<head>`, el estilo se antepone al
+  contenido y puede no aplicarse.
 - Los formatos certificados no reproducen todas las variantes de localización
   de Odoo; si necesita una variante legal específica de país, debe certificarse
   su perfil con pruebas de regresión.

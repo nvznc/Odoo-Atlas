@@ -40,6 +40,8 @@ def compile_spec(
     bound = bind_profile(profile_code, variant_code, normalized)
     if bound.client_side:
         arch = _compile_client_side(profile_code, variant_code, normalized)
+    elif bound.theme_only:
+        arch = _compile_theme_css(bound)
     else:
         arch = _build_qweb(bound)
         _validate_qweb(arch)
@@ -55,6 +57,66 @@ def _compile_client_side(profile_code: str, variant_code: str, normalized: dict[
         "spec": normalized,
     }
     return json.dumps(payload, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _compile_theme_css(profile: Any) -> str:
+    """Genera el CSS de un tema visual a partir de valores validados."""
+    style = profile.spec["style"]
+    options = profile._options("theme")
+    accent = style["accent_color"]
+    text = style["text_color"]
+    muted = style["muted_color"]
+    border = style["border_color"]
+    font = FONT_FAMILIES[style["font_family"]]
+    size = int(style["font_size"])
+    rules = [
+        f"body {{ font-family: {font} !important; color: {text} !important; "
+        f"font-size: {size}pt; }}",
+    ]
+    if options.get("accent_headings", True):
+        rules.append(
+            "h1, h2, h3, h4, h5, h6, .o_report_layout_standard h2, "
+            f".o_report_layout_standard h3 {{ color: {accent} !important; }}"
+        )
+        rules.append(f"a {{ color: {accent} !important; }}")
+    if options.get("uppercase_titles"):
+        rules.append(
+            "h1, h2, h3, h4 { text-transform: uppercase !important; letter-spacing: 0.3px; }"
+        )
+    if options.get("styled_tables", True):
+        rules.append(
+            "table.table thead th, table.o_main_table thead th, "
+            ".o_main_table thead > tr > th, table thead th { "
+            f"background-color: {accent} !important; color: #ffffff !important; "
+            f"border-color: {accent} !important; }}"
+        )
+        rules.append(
+            "table.table thead th *, table.o_main_table thead th *, "
+            "table thead th * { color: #ffffff !important; }"
+        )
+    rules.append(
+        "table.table td, table.table th, table.o_main_table td, "
+        f".o_main_table th {{ border-color: {border} !important; }}"
+    )
+    if options.get("highlight_totals", True):
+        rules.append(
+            ".o_total, tr.o_total > td, .o_total_table tr.o_total td, "
+            ".o_total_table tr.o_total th { "
+            f"border-color: {accent} !important; background-color: #f8fafc !important; }}"
+        )
+        rules.append(
+            ".o_total td, .o_total span, .o_total strong, "
+            ".o_total_table tr.o_total td { "
+            f"color: {accent} !important; }}"
+        )
+        rules.append(f".oe_subtotal_footer_separator {{ border-color: {accent} !important; }}")
+    if style["compact"]:
+        rules.append(
+            ".table td, .table th, .o_main_table td, .o_main_table th { "
+            "padding-top: 3px !important; padding-bottom: 3px !important; }"
+        )
+    rules.append(f".text-muted, .text-secondary {{ color: {muted} !important; }}")
+    return "\n".join(rules)
 
 
 def _build_qweb(profile: Any) -> str:

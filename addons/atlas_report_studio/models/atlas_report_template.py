@@ -10,9 +10,11 @@ from odoo.exceptions import AccessError, UserError, ValidationError
 from ..services.compiler import compile_spec
 from ..services.profiles import (
     MODULE,
+    THEME_PROFILE_CODE,
     available_profiles,
     bind_profile,
     get_profile,
+    is_theme_eligible_action,
     profile_for_source,
 )
 
@@ -165,7 +167,7 @@ class AtlasReportTemplate(models.Model):
                 record.is_client_side = False
                 continue
             try:
-                variant_label = profile.get_variant(record.variant)["label"]
+                variant_label = profile.get_variant_label(self.env, record.variant)
             except ValidationError:
                 variant_label = record.variant
             record.profile_label = profile.name
@@ -269,13 +271,54 @@ class AtlasReportTemplate(models.Model):
         self._ensure_xmlid(self._xmlid_name(kind, "action"), "ir.actions.report", action.id)
         return action
 
+    def _ensure_theme_action(self, kind: str, current: Any) -> Any:
+        """Crea o actualiza una acción técnica que apunta al reporte original."""
+        Action = self.env["ir.actions.report"].sudo().with_context(atlas_report_internal=True)
+        original = (
+            self.env["ir.actions.report"]
+            .sudo()
+            .search([("report_name", "=", self.variant)], order="id", limit=1)
+        )
+        if not original:
+            raise UserError(
+                "El reporte original del tema no está instalado. Instale el módulo "
+                "correspondiente o elimine el tema."
+            )
+        values = {
+            "name": f"Atlas Formatos ({kind}): {self.name}",
+            "model": original.model,
+            "report_type": original.report_type or "qweb-pdf",
+            "report_name": original.report_name,
+            "report_file": original.report_file or original.report_name,
+            "print_report_name": original.print_report_name,
+            "paperformat_id": self.paperformat_id.id or original.paperformat_id.id or False,
+            "attachment": False,
+            "attachment_use": False,
+            "binding_model_id": False,
+            "binding_type": "report",
+            "domain": False,
+            "group_ids": [(5, 0, 0)],
+        }
+        if current and current.exists():
+            action = current.sudo()
+            action.write(values)
+        else:
+            action = Action.create(values)
+        self._ensure_xmlid(self._xmlid_name(kind, "action"), "ir.actions.report", action.id)
+        return action
+
     def _sync_preview_artifacts(self) -> None:
-        """Mantiene sincronizada la vista y acción técnica de vista previa."""
+        """Mantiene sincronizada la vista o acción técnica de vista previa."""
         self.ensure_one()
         protected = self.with_context(atlas_report_internal=True).sudo()
         profile = get_profile(self.profile)
         if profile.client_side:
             protected.write({"preview_view_id": False, "preview_action_id": False})
+            return
+        if profile.theme_only:
+            action = self._ensure_theme_action("preview", self.preview_action_id)
+            protected.write({"preview_view_id": False, "preview_action_id": action.id})
+            self.invalidate_recordset(["preview_view_id", "preview_action_id"])
             return
         view = self._ensure_view("preview", self.preview_view_id, self.working_arch)
         action = self._ensure_action("preview", self.preview_action_id, view, profile)
@@ -283,10 +326,17 @@ class AtlasReportTemplate(models.Model):
         self.invalidate_recordset(["preview_view_id", "preview_action_id"])
 
     def _sync_published_artifacts(self) -> None:
-        """Crea o actualiza la vista publicada y su acción técnica."""
+        """Crea o actualiza la vista o acción técnica publicada."""
         self.ensure_one()
         profile = get_profile(self.profile)
         if profile.client_side:
+            return
+        if profile.theme_only:
+            action = self._ensure_theme_action("published", self.published_action_id)
+            self.with_context(atlas_report_internal=True).sudo().write(
+                {"published_view_id": False, "published_action_id": action.id}
+            )
+            self.invalidate_recordset(["published_view_id", "published_action_id"])
             return
         view = self._ensure_view("published", self.published_view_id, self.working_arch)
         action = self._ensure_action("published", self.published_action_id, view, profile)
@@ -324,6 +374,32 @@ class AtlasReportTemplate(models.Model):
     # ------------------------------------------------------------------
     # ORM
     # ------------------------------------------------------------------
+    @api.model
+    def _validate_profile_variant(self, profile: Any, variant_code: str) -> None:
+        """Valida que el perfil y la variante puedan usarse juntos."""
+        if not profile.theme_only:
+            profile.get_variant(variant_code)
+            return
+        if not variant_code:
+            raise ValidationError("Seleccione el reporte al que aplicará el tema.")
+        if profile_for_source(variant_code):
+            raise UserError(
+                "Este reporte ya tiene un formato certificado. Use el editor certificado "
+                "en lugar de un tema visual."
+            )
+        action = (
+            self.env["ir.actions.report"]
+            .sudo()
+            .search([("report_name", "=", variant_code)], order="id", limit=1)
+        )
+        if not action:
+            raise ValidationError("El reporte seleccionado no existe o no está instalado.")
+        if not is_theme_eligible_action(action):
+            raise UserError(
+                "Este reporte no admite tema visual: es una etiqueta, un código, un "
+                "documento técnico o un reporte reservado."
+            )
+
     @api.model_create_multi
     def create(self, vals_list: list[dict[str, Any]]) -> Any:
         """Crea formatos validando perfil, variante y especificación."""
@@ -335,10 +411,16 @@ class AtlasReportTemplate(models.Model):
             if not profile_code or not variant_code:
                 raise ValidationError("Debe indicar el perfil y la variante del formato.")
             profile = get_profile(profile_code)
+            self._validate_profile_variant(profile, variant_code)
             variant = profile.get_variant(variant_code)
+            variant_label = (
+                profile.get_variant_label(self.env, variant_code)
+                if profile.theme_only
+                else variant["label"]
+            )
             vals.setdefault("company_id", self.env.company.id)
             if not vals.get("name"):
-                vals["name"] = f"{variant['label']} · {profile.name}"
+                vals["name"] = f"{variant_label} · {profile.name}"
             raw_spec = vals.get("spec") or profile.default_spec(variant_code)
             normalized, arch, arch_hash = compile_spec(profile_code, variant_code, raw_spec)
             vals.update(
@@ -430,30 +512,61 @@ class AtlasReportTemplate(models.Model):
     # Resolución de render
     # ------------------------------------------------------------------
     @api.model
-    def _resolve_for_render(self, report_name: str, docs: Any) -> tuple[Any, str] | None:
-        """Devuelve (acción publicada, plantilla original) si aplica un formato."""
-        profile = profile_for_source(report_name)
-        if not profile or not docs:
+    def _resolve_theme_profile(self, report_name: str, docs: Any) -> tuple[Any, str] | None:
+        """Resuelve un tema visual solo si el reporte no es certificado y es elegible."""
+        action = (
+            self.env["ir.actions.report"]
+            .sudo()
+            .search([("report_name", "=", report_name)], order="id", limit=1)
+        )
+        if not action or not is_theme_eligible_action(action):
             return None
+        companies = {
+            doc.company_id.id if "company_id" in doc._fields and doc.company_id else False
+            for doc in docs
+        }
+        if len(companies) != 1:
+            return None
+        return get_profile(THEME_PROFILE_CODE), report_name
+
+    @api.model
+    def _resolve_certified_variant(self, profile: Any, report_name: str, docs: Any) -> str | None:
+        """Devuelve la variante común del lote o None si no hay una sola variante."""
         first_variant = None
         for doc in docs:
-            doc_profile = profile_for_source(report_name)
             variant = None
             for candidate in profile.variants:
-                if doc_profile.matches(doc, report_name, candidate["code"]):
+                if profile.matches(doc, report_name, candidate["code"]):
                     variant = candidate["code"]
                     break
             if not variant or (first_variant and variant != first_variant):
                 return None
             first_variant = variant
-        if not first_variant:
+        return first_variant
+
+    @api.model
+    def _resolve_for_render(self, report_name: str, docs: Any) -> tuple[Any, str] | None:
+        """Devuelve (plantilla publicada, reporte original) si aplica un formato o tema."""
+        if not docs:
             return None
+        profile = profile_for_source(report_name)
+        if profile:
+            if not profile.is_available(self.env):
+                return None
+            variant_code = self._resolve_certified_variant(profile, report_name, docs)
+            if not variant_code:
+                return None
+        else:
+            theme = self._resolve_theme_profile(report_name, docs)
+            if not theme:
+                return None
+            profile, variant_code = theme
         company = getattr(docs[0], "company_id", False) or self.env.company
         template = self.sudo().search(
             [
                 ("company_id", "=", company.id),
                 ("profile", "=", profile.code),
-                ("variant", "=", first_variant),
+                ("variant", "=", variant_code),
                 ("state", "=", "published"),
                 ("active", "=", True),
             ],
@@ -462,14 +575,25 @@ class AtlasReportTemplate(models.Model):
         )
         if not template or not template.published_action_id:
             return None
-        return template.published_action_id.sudo(), report_name
+        return template, report_name
 
     # ------------------------------------------------------------------
     # Acciones del editor
     # ------------------------------------------------------------------
     def _test_document(self, profile: Any, test_res_id: int | None) -> Any:
         """Obtiene y valida el documento real para probar la publicación."""
-        Document = self.env[profile.model].sudo()
+        if profile.theme_only:
+            action = (
+                self.env["ir.actions.report"]
+                .sudo()
+                .search([("report_name", "=", self.variant)], order="id", limit=1)
+            )
+            if not action:
+                raise UserError("El reporte original del tema no está instalado.")
+            model_name = action.model
+        else:
+            model_name = profile.model
+        Document = self.env[model_name].sudo()
         if test_res_id:
             try:
                 doc = Document.browse(int(test_res_id)).exists()
@@ -511,23 +635,28 @@ class AtlasReportTemplate(models.Model):
         source = ""
         if not profile.client_side:
             tested_doc = self._test_document(profile, test_res_id)
-            source = profile.get_source_report_name(self.env, self.variant)
-            render_message = f"HTML de prueba generado con {profile.model}({tested_doc.id})."
+            source = (
+                self.variant
+                if profile.theme_only
+                else profile.get_source_report_name(self.env, self.variant)
+            )
+            render_message = f"HTML de prueba generado con {tested_doc._name}({tested_doc.id})."
         try:
             with self.env.cr.savepoint():
                 if not profile.client_side:
                     self._sync_published_artifacts()
                     action = self.published_action_id.sudo()
-                    html, _kind = (
-                        self.env["ir.actions.report"]
-                        .with_context(
-                            atlas_report_no_dispatch=True,
-                            atlas_report_source=source,
-                            atlas_report_publish_test=True,
+                    report_env = self.env["ir.actions.report"].with_context(
+                        atlas_report_no_dispatch=True,
+                        atlas_report_source=source,
+                        atlas_report_publish_test=True,
+                    )
+                    if profile.theme_only:
+                        report_env = report_env.with_context(
+                            atlas_report_theme_css=self.working_arch
                         )
-                        ._render_qweb_html(
-                            action.id, [tested_doc.id], data={"atlas_report_test": True}
-                        )
+                    html, _kind = report_env._render_qweb_html(
+                        action.id, [tested_doc.id], data={"atlas_report_test": True}
                     )
                     if not html:
                         raise UserError("El render de prueba no produjo contenido.")
@@ -717,6 +846,7 @@ class AtlasReportTemplate(models.Model):
                 "working_hash": self.working_hash or "",
                 "records": self._editor_records(),
                 "client_side": bool(profile.client_side),
+                "theme_mode": bool(profile.theme_only),
                 "preview_ref": self._xmlid_full("preview", "action")
                 if self.preview_action_id
                 else False,
@@ -770,6 +900,7 @@ class AtlasReportTemplate(models.Model):
                     "report_name": report.report_name,
                     "profile_label": profile.name if profile else "",
                     "certified": bool(profile),
+                    "theme_available": bool(not profile and is_theme_eligible_action(report)),
                 }
             )
         paperformats = [
@@ -796,10 +927,16 @@ class AtlasReportTemplate(models.Model):
         profile = get_profile(profile_code)
         if not profile.is_available(self.env):
             raise UserError(f"El módulo que provee el formato {profile.name!r} no está instalado.")
+        self._validate_profile_variant(profile, variant_code)
         variant = profile.get_variant(variant_code)
+        variant_label = (
+            profile.get_variant_label(self.env, variant_code)
+            if profile.theme_only
+            else variant["label"]
+        )
         record = self.create(
             {
-                "name": (name or "").strip() or f"{variant['label']} · {profile.name}",
+                "name": (name or "").strip() or f"{variant_label} · {profile.name}",
                 "profile": profile_code,
                 "variant": variant_code,
                 "company_id": self.env.company.id,

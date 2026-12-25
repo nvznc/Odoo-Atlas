@@ -741,6 +741,14 @@
         min-width: 0;
     }
 
+    .o_atlas_rs_catalog_actions {
+        display: flex;
+        align-items: center;
+        justify-content: flex-end;
+        gap: 6px;
+        flex-wrap: wrap;
+    }
+
     .o_atlas_rs_catalog_name {
         font-weight: 600;
         line-height: 1.25;

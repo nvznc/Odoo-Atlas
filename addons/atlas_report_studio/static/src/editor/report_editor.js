@@ -17,6 +17,8 @@ const STYLE_FIELDS = [
     { key: "border_color", label: "Color de bordes" },
 ];
 
+const THEME_PROFILE = "theme.generic";
+
 function clone(value) {
     return JSON.parse(JSON.stringify(value));
 }
@@ -116,9 +118,29 @@ export class ReportEditor extends Component {
         return STYLE_FIELDS;
     }
 
+    get newProfileMeta() {
+        return this.state.profiles.find((item) => item.code === this.state.newProfile) || null;
+    }
+
     get newVariants() {
-        const profile = this.state.profiles.find((item) => item.code === this.state.newProfile);
-        return profile ? profile.variants : [];
+        const profile = this.newProfileMeta;
+        if (!profile) {
+            return [];
+        }
+        if (profile.theme_mode || profile.code === THEME_PROFILE) {
+            return this.state.catalog
+                .filter((item) => item.theme_available)
+                .map((item) => ({
+                    code: item.report_name,
+                    label: `${item.name} (${item.model})`,
+                    title: "Tema visual",
+                }));
+        }
+        return profile.variants;
+    }
+
+    get isThemeMode() {
+        return Boolean(this.state.template && this.state.template.theme_mode);
     }
 
     get filteredCatalog() {
@@ -437,13 +459,23 @@ export class ReportEditor extends Component {
     // ------------------------------------------------------------------
     // Creación
     // ------------------------------------------------------------------
+    defaultVariantForProfile(profileCode) {
+        const profile = this.state.profiles.find((item) => item.code === profileCode);
+        if (!profile) {
+            return "";
+        }
+        if (profile.theme_mode || profile.code === THEME_PROFILE) {
+            const report = this.state.catalog.find((item) => item.theme_available);
+            return report ? report.report_name : "";
+        }
+        return profile.variants.length ? profile.variants[0].code : "";
+    }
+
     openNewForm() {
         const firstProfile = this.state.profiles[0];
         this.state.showNew = true;
         this.state.newProfile = firstProfile ? firstProfile.code : "";
-        this.state.newVariant = firstProfile && firstProfile.variants.length
-            ? firstProfile.variants[0].code
-            : "";
+        this.state.newVariant = this.defaultVariantForProfile(this.state.newProfile);
         this.state.newName = "";
     }
 
@@ -453,8 +485,35 @@ export class ReportEditor extends Component {
 
     onNewProfileChange(ev) {
         this.state.newProfile = ev.target.value;
-        const variants = this.newVariants;
-        this.state.newVariant = variants.length ? variants[0].code : "";
+        this.state.newVariant = this.defaultVariantForProfile(this.state.newProfile);
+    }
+
+    async createThemeForReport(report) {
+        if (!report || !report.report_name || this.state.busy) {
+            return;
+        }
+        if (this.dirty) {
+            this.notification.add("Guarde o descarte los cambios antes de crear un tema.", {
+                type: "warning",
+            });
+            return;
+        }
+        this.state.busy = true;
+        this.state.error = "";
+        try {
+            const payload = await this.orm.call("atlas.report.template", "editor_create", [
+                THEME_PROFILE,
+                report.report_name,
+                `Tema · ${report.name}`,
+            ]);
+            await this.load(payload.id);
+            this.notification.add("Tema visual creado en borrador.", { type: "success" });
+        } catch (error) {
+            this.state.error = errorText(error);
+            this.notification.add(this.state.error, { type: "danger" });
+        } finally {
+            this.state.busy = false;
+        }
     }
 
     async createTemplate() {

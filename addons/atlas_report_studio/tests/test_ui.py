@@ -177,3 +177,78 @@ class TestAtlasReportUI(HttpCase):
         )
         self.assertEqual(self.template.state, "published")
         self.assertEqual(self.template.version, 1)
+
+    def test_create_theme_from_catalog(self):
+        """El catálogo permite crear un tema visual para un reporte no certificado."""
+        code = f"""
+            (async () => {{
+                {JS_HELPERS}
+                try {{
+                    const root = await waitFor(() => {{
+                        const alert = document.querySelector(".o_atlas_rs_alert");
+                        if (alert) {{
+                            throw new Error(alert.textContent.trim());
+                        }}
+                        const editor = document.querySelector(".o_atlas_report_studio");
+                        const tabs = editor?.querySelectorAll(".o_atlas_rs_tab");
+                        return editor && tabs && tabs.length ? editor : null;
+                    }}, "el editor no cargó");
+
+                    const catalogTab = [...root.querySelectorAll(".o_atlas_rs_tab")]
+                        .find((tab) => tab.textContent.trim() === "Catálogo");
+                    if (!catalogTab) {{
+                        fail("no se encontró la pestaña Catálogo");
+                    }}
+                    catalogTab.click();
+                    const row = await waitFor(() => {{
+                        const rows = [...root.querySelectorAll(".o_atlas_rs_catalog_row")];
+                        return rows.find((item) =>
+                            item.textContent.includes("Payment Receipt") &&
+                            item.textContent.includes("account.report_payment_receipt")
+                        );
+                    }}, "no se encontró el recibo de pago en el catálogo");
+                    const button = [...row.querySelectorAll("button")]
+                        .find((item) => item.textContent.includes("Crear tema"));
+                    if (!button) {{
+                        fail("el recibo de pago no ofrece Crear tema");
+                    }}
+                    button.click();
+                    await waitFor(() => {{
+                        const title = root.querySelector(".o_atlas_rs_topbar_name");
+                        const meta = root.querySelector(".o_atlas_rs_topbar_meta");
+                        return (
+                            title &&
+                            title.textContent.includes("Tema · Payment Receipt") &&
+                            meta &&
+                            meta.textContent.includes("Tema visual para reportes")
+                        );
+                    }}, "el editor no abrió el tema recién creado");
+                    const sectionsTab = [...root.querySelectorAll(".o_atlas_rs_tab")]
+                        .find((tab) => tab.textContent.trim() === "Secciones");
+                    sectionsTab.click();
+                    await waitFor(() => {{
+                        const cards = root.querySelectorAll(".o_atlas_rs_section_card");
+                        return (
+                            cards.length > 0 &&
+                            cards[0].textContent.includes("Opciones del tema")
+                        );
+                    }}, "el tema no mostró sus opciones de sección");
+                    console.log("[ATLAS_REPORT_UI] OK");
+                }} catch (error) {{
+                    console.error(error.message || String(error));
+                }}
+            }})();
+        """
+        self.browser_js(
+            EDITOR_URL,
+            code,
+            login=self.designer.login,
+            timeout=180,
+            success_signal="[ATLAS_REPORT_UI] OK",
+        )
+        theme = self.env["atlas.report.template"].search(
+            [("profile", "=", "theme.generic"), ("variant", "=", "account.report_payment_receipt")],
+            limit=1,
+        )
+        self.assertTrue(theme)
+        self.assertEqual(theme.state, "draft")

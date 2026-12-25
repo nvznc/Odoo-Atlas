@@ -1933,3 +1933,106 @@ entrega con el MVP certificado (POS, facturas, notas, presupuesto, OC y RFQ).
 3. Certificar variantes legales por localización (por ejemplo, documentos
    fiscales venezolanos) con pruebas de regresión específicas.
 4. Añadir más perfiles certificados según prioridad del negocio.
+
+---
+
+## 25. Atlas Formatos Fase 5: modo tema visual para reportes no certificados (2026-12-25)
+
+Se amplía `atlas_report_studio` a la versión `19.0.1.1.0` con el **modo tema
+visual** para los reportes documentales no certificados del catálogo. La
+plantilla QWeb original no se reemplaza: se renderiza intacta y el CSS validado
+del tema se inyecta en el HTML final antes de generar el PDF.
+
+### 25.1 Funcionalidad
+
+- Nuevo perfil `theme.generic` (**Tema visual para reportes**). Su variante es el
+  `report_name` del reporte original; el modelo se obtiene de la acción de
+  reporte instalada.
+- El catálogo del editor ahora calcula `theme_available` por reporte:
+  - certificados: muestran su perfil y no ofrecen tema;
+  - no certificados elegibles: muestran **Crear tema** y también se pueden crear
+    desde **Nuevo → Tema visual para reportes**;
+  - etiquetas, códigos de barras, badges, reportes de hash/integridad,
+    previsualizaciones técnicas y el reporte de factura original de proveedor
+    quedan como **No disponible**.
+- Opciones del tema:
+  - colorear títulos y enlaces con el color de acento;
+  - aplicar color de acento a cabeceras de tablas;
+  - destacar la fila de totales;
+  - títulos en mayúsculas;
+  - tablas compactas, tipografía, tamaño de letra y colores de texto,
+    secundario y bordes.
+- El CSS del tema se inyecta antes de `</head>` en el HTML de los renders HTML y
+  PDF. El reporte original conserva sus herencias, xpath, textos, importes,
+  campos legales y textos de otros addons.
+- Ciclo de vida completo reutilizado: vista previa con documento real, PDF de
+  la vista de trabajo, guardado con bloqueo optimista, publicación con render
+  de prueba, versiones inmutables, rollback mediante carga de versión,
+  prioridad, archivo, reactivación, duplicado y borrado con limpieza.
+- Las acciones técnicas del tema apuntan al `report_name` original con su
+  formato de papel, nombre de impresión y modelo; no se enlazan a menús ni
+  acciones de ventana.
+- La vista previa y el PDF de la vista de trabajo inyectan el CSS del borrador
+  de trabajo sin afectar la versión publicada.
+
+### 25.2 Seguridad y arquitectura
+
+- El CSS del tema se genera solo con colores hexadecimales validados,
+  tipografías de lista blanca, tamaños acotados y opciones booleanas; no se
+  inserta texto, HTML, QWeb ni CSS libre del usuario.
+- No se permite crear un tema sobre un reporte con perfil certificado ni sobre
+  reportes excluidos por etiqueta, código, badge, hash o previsualización.
+- El despachador distingue acciones generadas por Atlas para evitar recursión y
+  solo inyecta CSS cuando el contexto o la acción técnica corresponden a un tema
+  publicado o a la vista previa de un tema.
+- Los temas respetan compañía, prioridad, estado publicado y reglas de registro
+  igual que los formatos certificados.
+
+### 25.3 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `point_of_sale`,
+  `product_custom_margin`, `atlas_report_studio` y `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **57 pruebas, 0 fallos, 0 errores** (50 del addon principal y 7 del puente
+  POS).
+- Nuevas pruebas del modo tema: metadatos y catálogo, elegibilidad y rechazo de
+  reportes certificados/etiquetas, compilador CSS seguro y opciones, creación,
+  vista previa, publicación e inyección en HTML, borrador frente a producción,
+  prioridad y fallback, publicación sin documentos, duplicado, versiones y
+  limpieza de acciones técnicas.
+- Pruebas de humo UI con Edge headless (etiqueta `atlas_report_ui`, excluida
+  del CI estándar): **2 pruebas, 0 fallos**; la primera publica un presupuesto
+  desde el editor y la segunda crea un tema desde el catálogo.
+- Ruff check, Ruff format check, `node --check`, parseo XML y `compileall`: OK.
+- CI de GitHub actualizado por herencia del workflow existente: las pruebas
+  nuevas del addon se ejecutan con `/atlas_report_studio`.
+
+### 25.4 Archivos modificados
+
+- `addons/atlas_report_studio/__manifest__.py`: versión `19.0.1.1.0`.
+- `addons/atlas_report_studio/services/profiles.py`: perfil `theme.generic`,
+  elegibilidad de temas y etiquetas de variante.
+- `addons/atlas_report_studio/services/compiler.py`: compilación de CSS de tema.
+- `addons/atlas_report_studio/models/atlas_report_template.py`: validación,
+  acciones técnicas de tema, resolución, bootstrap y payload del editor.
+- `addons/atlas_report_studio/models/ir_actions_report.py`: despacho de temas e
+  inyección de CSS en HTML/PDF y vistas previas.
+- `addons/atlas_report_studio/static/src/editor/`: creación de temas desde
+  catálogo y formulario nuevo, ayuda contextual y estados del catálogo.
+- `addons/atlas_report_studio/tests/test_themes.py`, `test_ui.py`: nuevas
+  pruebas de tema y UI.
+- `addons/atlas_report_studio/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 25.5 Pendientes
+
+1. Evaluar perfiles certificados adicionales para documentos que requieran
+   rediseño estructural (no solo tema): entrega/remisión, recepción, recibo de
+   pago, etc.
+2. Evaluar un renderer OWL propio para rediseño completo del ticket POS,
+   coordinado con `pos_bcv_multi_currency`, `pos_ve_fiscal` y los demás addons
+   que heredan `point_of_sale.OrderReceipt`.
+3. Certificar variantes legales por localización con pruebas de regresión
+   específicas.
+4. El modo tema no reordena secciones ni cambia textos del reporte original;
+   para eso se requiere un perfil certificado.

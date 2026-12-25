@@ -1,6 +1,6 @@
 {
     "name": "Atlas Formatos",
-    "version": "19.0.1.0.0",
+    "version": "19.0.1.1.0",
     "category": "Productivity",
     "summary": "Editor visual y seguro de formatos documentales para Odoo 19 Community",
     "description": """
@@ -13,6 +13,10 @@ Los formatos se compilan desde una especificacion JSON validada contra un
 contrato de datos por tipo de documento. Los importes, impuestos y campos
 legales siempre provienen de Odoo; el editor solo controla la presentacion.
 Si no hay un formato publicado para la compania, se usa el reporte original.
+
+Los reportes documentales no certificados del catalogo (remisiones, recepcion,
+pagos, estados de cuenta, produccion, etc.) admiten un modo tema visual por CSS
+que conserva intacta la plantilla original y todas sus herencias.
 
 No contiene codigo, XML, assets ni nombres internos de Odoo Enterprise.
 """,

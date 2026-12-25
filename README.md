@@ -29,9 +29,10 @@ Repositorio del proyecto Odoo Atlas.
   [CAMBIOS.md](CAMBIOS.md#15-addon-atlas-odoo-studio--previsualización-real-arrastrar-y-soltar-y-smart-buttons-2026-11-07).
 - `atlas_report_studio`: editor visual y seguro de formatos documentales para
   Odoo 19 Community (facturas, notas de crédito, presupuestos, órdenes de venta,
-  RFQ y órdenes de compra), con vista previa, versionado, publicación, rollback
-  y auditoría. Ver el [README del addon](addons/atlas_report_studio/README.md) y
-  la sección 24 de [CAMBIOS.md](CAMBIOS.md#24-addon-atlas-formatos-editor-de-formatos-documentales-2026-12-25).
+  RFQ y órdenes de compra), con vista previa, versionado, publicación, rollback,
+  auditoría y modo tema visual por CSS para reportes no certificados. Ver el
+  [README del addon](addons/atlas_report_studio/README.md) y las secciones 24 y
+  25 de [CAMBIOS.md](CAMBIOS.md#25-atlas-formatos-fase-5-modo-tema-visual-para-reportes-no-certificados-2026-12-25).
 - `atlas_report_studio_pos`: puente de Atlas Formatos con el Punto de Venta para
   el ticket POS no fiscal, con entrega del layout al POS y respaldo offline. Ver
   el [README del addon](addons/atlas_report_studio_pos/README.md).
