@@ -175,6 +175,11 @@ simulado.
 - Tras sincronizar la orden pagada, se crea un único trabajo y se envía al
   puente. La factura fiscal imprime importes en Bs convertidos con la tasa
   guardada en esa orden; el ticket muestra USD, Bs y la tasa BCV.
+- **Reimpresión de ticket térmico:** desde **Órdenes**, seleccionar una orden
+  pagada emitida por la impresora térmica y pulsar **Imprimir recibo**. Se
+  genera un nuevo trabajo térmico de reimpresión (sin emitir una nueva orden ni
+  modificar el estado original) con el mismo recibo de Odoo sin Subtotal/IVA.
+  La factura fiscal no se reimprime desde ese botón.
 - Si se pierde la confirmación, el estado queda como desconocido y se ofrece
   conciliación. No se debe reintentar un trabajo desconocido ni un Reporte Z
   sin revisar la impresora.

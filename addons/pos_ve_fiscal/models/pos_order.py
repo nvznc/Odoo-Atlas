@@ -1,4 +1,5 @@
 from decimal import Decimal, ROUND_HALF_UP
+import uuid
 
 from odoo import _, api, fields, models
 from odoo.exceptions import AccessError, UserError
@@ -422,6 +423,7 @@ class PosOrder(models.Model):
             [
                 ("order_id", "=", self.id),
                 ("operation", "=", operation),
+                ("is_reprint", "=", False),
             ],
             limit=1,
         )
@@ -472,6 +474,87 @@ class PosOrder(models.Model):
         if job.state == "queued":
             return job._dispatch(request)
         return job.public_result()
+
+    def action_reprint_thermal_receipt(self, thermal_image=None, client_request_id=None):
+        """Reprint an already emitted thermal ticket without altering the order."""
+        self.ensure_one()
+        if not (
+            self.env.user.has_group("point_of_sale.group_pos_user")
+            or self.env.user.has_group("point_of_sale.group_pos_manager")
+        ):
+            raise AccessError(_("Solo usuarios POS pueden reimprimir tickets térmicos."))
+        if (
+            self.session_id
+            and self.session_id.user_id != self.env.user
+            and not self.env.user.has_group("point_of_sale.group_pos_manager")
+        ):
+            raise AccessError(_("La orden pertenece a otra sesión POS."))
+        if self.state not in ("paid", "done", "invoiced"):
+            raise UserError(_("Solo se puede reimprimir una orden ya pagada."))
+        if self.ve_fiscal_output != "thermal":
+            raise UserError(
+                _(
+                    "La reimpresión solo está disponible para órdenes emitidas por la "
+                    "impresora térmica."
+                )
+            )
+        job_model = self.env["pos.fiscal.job"]
+        original = job_model.search(
+            [
+                ("order_id", "=", self.id),
+                ("operation", "=", "thermal"),
+                ("is_reprint", "=", False),
+            ],
+            order="id desc",
+            limit=1,
+        )
+        if not original or original.state not in ("accepted", "confirmed"):
+            raise UserError(
+                _("La orden no tiene un ticket térmico emitido que se pueda reimprimir.")
+            )
+        request_id = (client_request_id or "").strip() if isinstance(client_request_id, str) else ""
+        request_id = request_id[:80] or str(uuid.uuid4())
+        device = self._ve_fiscal_device(require_commissioned=False)
+        job = job_model._create_once(
+            {
+                "company_id": self.company_id.id,
+                "config_id": self.config_id.id,
+                "session_id": self.session_id.id,
+                "device_id": device.id,
+                "order_id": self.id,
+                "operation": "thermal",
+                "state": "queued",
+                "is_reprint": True,
+                "idempotency_key": f"pos-order-{self.id}-thermal-reprint-{request_id}",
+                "request_summary": {
+                    "order_reference": self.pos_reference or self.name,
+                    "reprint": True,
+                    "original_job": original.name,
+                },
+            }
+        )
+        if job.state in ("accepted", "confirmed", "sending", "unknown"):
+            return job.public_result()
+        if job.state == "failed" and not job.safe_to_retry:
+            return job.public_result()
+        try:
+            request = self._ve_thermal_payload(device, thermal_image=thermal_image)
+        except UserError as error:
+            job.sudo().write(
+                {
+                    "state": "failed",
+                    "safe_to_retry": True,
+                    "error_message": str(error),
+                }
+            )
+            return job.public_result()
+        summary = dict(request.get("summary") or {})
+        summary.update({"reprint": True, "original_job": original.name})
+        request = dict(request)
+        request["summary"] = summary
+        if job.state == "failed":
+            return job._retry_safe(request)
+        return job._dispatch(request)
 
     def action_reconcile_fiscal_output(self):
         self.ensure_one()

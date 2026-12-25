@@ -10,6 +10,7 @@
                 <field name="name"/>
                 <field name="requested_at"/>
                 <field name="operation"/>
+                <field name="is_reprint" optional="hide"/>
                 <field name="state"/>
                 <field name="config_id"/>
                 <field name="device_id"/>
@@ -43,6 +44,7 @@
                         <group>
                             <field name="name"/>
                             <field name="operation"/>
+                            <field name="is_reprint"/>
                             <field name="company_id"/>
                             <field name="config_id"/>
                             <field name="session_id"/>

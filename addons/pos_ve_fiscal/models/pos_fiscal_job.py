@@ -66,6 +66,9 @@ class PosFiscalJob(models.Model):
     response_data = fields.Json(string="Respuesta del puente/equipo", copy=False)
     error_message = fields.Text(copy=False)
     safe_to_retry = fields.Boolean(default=False, copy=False)
+    is_reprint = fields.Boolean(
+        string="Reimpresión", default=False, copy=False, readonly=True, index=True
+    )
     reconciliation_method = fields.Selection(
         [
             ("device", "Confirmación automática S1"),
@@ -186,7 +189,7 @@ class PosFiscalJob(models.Model):
         if state in {"accepted", "confirmed", "failed"}:
             vals["completed_at"] = fields.Datetime.now()
         self.sudo().write(vals)
-        if self.order_id:
+        if self.order_id and not self.is_reprint:
             self.order_id.sudo()._ve_update_fiscal_result(self)
         return self.public_result()
 
@@ -249,7 +252,7 @@ class PosFiscalJob(models.Model):
                         "error_message": message,
                     }
                 )
-                if self.order_id:
+                if self.order_id and not self.is_reprint:
                     self.order_id.sudo()._ve_update_fiscal_result(self)
                 return self.public_result()
         self.sudo().write(
@@ -284,7 +287,7 @@ class PosFiscalJob(models.Model):
                     "error_message": str(error),
                 }
             )
-            if self.order_id:
+            if self.order_id and not self.is_reprint:
                 self.order_id.sudo()._ve_update_fiscal_result(self)
             return self.public_result()
         return self._apply_bridge_result(result)
