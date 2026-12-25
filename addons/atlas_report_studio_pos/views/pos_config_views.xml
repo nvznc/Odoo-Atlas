@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <record id="view_pos_config_form_atlas_report" model="ir.ui.view">
+        <field name="name">pos.config.form.view.atlas.report</field>
+        <field name="model">pos.config</field>
+        <field name="inherit_id" ref="point_of_sale.pos_config_view_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//page[@name='configuration']//div[hasclass('o_settings_container')]" position="inside">
+                <setting id="atlas_receipt_layout"
+                         string="Formato de ticket POS (Atlas)"
+                         help="Ajustes visuales del ticket no fiscal. No modifica la factura fiscal TFHKA.">
+                    <field name="atlas_receipt_template_id"/>
+                </setting>
+            </xpath>
+        </field>
+    </record>
+</odoo>

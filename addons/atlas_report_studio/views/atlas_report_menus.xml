@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <menuitem
+        id="menu_atlas_report_root"
+        name="Atlas Formatos"
+        sequence="91"
+        groups="atlas_report_studio.group_report_designer"
+    />
+    <menuitem
+        id="menu_atlas_report_editor"
+        name="Editor de formatos"
+        parent="menu_atlas_report_root"
+        action="action_atlas_report_editor"
+        sequence="10"
+        groups="atlas_report_studio.group_report_designer"
+    />
+    <menuitem
+        id="menu_atlas_report_templates"
+        name="Formatos"
+        parent="menu_atlas_report_root"
+        action="action_atlas_report_template"
+        sequence="20"
+        groups="atlas_report_studio.group_report_designer"
+    />
+    <menuitem
+        id="menu_atlas_report_audit"
+        name="Auditoría"
+        parent="menu_atlas_report_root"
+        action="action_atlas_report_audit"
+        sequence="30"
+        groups="atlas_report_studio.group_report_designer"
+    />
+</odoo>

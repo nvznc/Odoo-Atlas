@@ -1812,3 +1812,124 @@ partían en varias líneas.
 - `views/purchase_views.xml`, `views/account_move_views.xml`.
 - `__manifest__.py`: versión `19.0.6.0.1`.
 - `README.md` del addon, `README.md` raíz y `CAMBIOS.md`.
+
+---
+
+## 24. Addon Atlas Formatos: editor de formatos documentales (2026-12-25)
+
+Se incorporan dos addons nuevos para Odoo 19 Community:
+
+- `atlas_report_studio` (`19.0.1.0.0`): editor visual y seguro de formatos
+  documentales.
+- `atlas_report_studio_pos` (`19.0.1.0.0`): perfil de ticket POS no fiscal y
+  entrega del layout al Punto de Venta.
+
+El alcance acordado con el negocio fue: addon separado de `atlas_odoo_studio`,
+solicitud de cotización de venta tratada como **Presupuesto**, POS limitado al
+ticket no fiscal y vista previa/PDF sin tocar el formato fiscal TFHKA, y primera
+entrega con el MVP certificado (POS, facturas, notas, presupuesto, OC y RFQ).
+
+### 24.1 Funcionalidad
+
+- Editor OWL en **Atlas Formatos → Editor de formatos** con catálogo de
+  formatos por compañía, creación de borradores, vista previa HTML real con un
+  documento seleccionado, descarga PDF de la vista de trabajo, historial de
+  versiones y publicación.
+- Perfiles certificados:
+  - `account.invoice`: factura de cliente, factura de proveedor, nota de
+    crédito de cliente y nota de crédito de proveedor; acciones con pagos y sin
+    pagos.
+  - `sale.order`: presupuesto, orden de venta y factura proforma.
+  - `purchase.order`: solicitud de cotización (RFQ) y orden de compra.
+  - `purchase.quotation`: RFQ corto sin precios.
+  - `pos.receipt` (en `atlas_report_studio_pos`): ticket POS no fiscal.
+- Secciones configurables: cabecera, partes, metadatos, líneas (SKU,
+  descuento, impuestos), totales, pagos, notas, términos, firma y texto
+  adicional. Orden, visibilidad y etiquetas son editables.
+- Estilo validado: color de acento, texto, secundario, bordes, tipografía,
+  tamaño y tablas compactas.
+- Resolución en producción sin modificar acciones ni vistas del núcleo: se
+  intercepta el render QWeb y se usa la vista publicada de la compañía, perfil
+  y variante; si no hay formato, está archivado o el lote mezcla variantes, se
+  usa el reporte original.
+- Editar un formato publicado no cambia producción: el borrador de trabajo se
+  guarda aparte y la versión publicada sigue activa hasta volver a publicar.
+- Cada publicación crea una versión inmutable con spec, plantilla compilada,
+  hash, autor, nota y resultado del render de prueba. Cargar una versión
+  histórica reemplaza el borrador; publicarla crea una versión nueva.
+- Catálogo de reportes documentales instalados: los certificados se marcan como
+  editables y los no certificados quedan listados para la fase de temas.
+- Perfil POS: cabecera, subtítulo, pie, sello de Odoo y color de acento sobre
+  el recibo OWL de Odoo 19. El POS recibe el layout publicado por RPC y lo
+  conserva en `localStorage` para uso offline. No se reemplaza el cuerpo del
+  recibo ni se toca la emisión fiscal TFHKA.
+- Compatibilidad conservada:
+  - `product_custom_margin`: los formatos de OC y factura de proveedor incluyen
+    la fila de descuento global cuando el módulo está instalado.
+  - `pos_bcv_multi_currency` y `pos_ve_fiscal`: la extensión POS agrega nodos
+    sin eliminar los que heredan esos addons.
+
+### 24.2 Seguridad y arquitectura
+
+- Un usuario sin el grupo **Atlas Formatos / Diseñador** no accede al editor ni
+  a los formatos; ACL y reglas de registro por compañía para formatos,
+  versiones y auditoría.
+- Compilador propio: la especificación JSON se valida contra el contrato del
+  perfil y se compila a XML QWeb con fragmentos certificados. El usuario no
+  escribe QWeb, Python, JavaScript, HTML ni CSS libre.
+- Colores hexadecimales, tipografías en lista blanca, tamaños y longitudes
+  acotados; todos los textos se escapan. El XML se valida con `lxml` y se
+  rechazan `t-raw`, `t-js` y `t-call-assets`.
+- Campos generados y estructurales protegidos contra escritura directa.
+- Auditoría inmutable de creación, edición, publicación, archivo, reactivación,
+  carga de versión, duplicado y borrado.
+- Guardado optimista por hash de trabajo: si otro usuario modificó el formato,
+  el guardado obsoleto se rechaza.
+- Publicación transaccional con savepoint: si el render de prueba falla no se
+  crea versión ni se altera la vista publicada.
+- Vistas y acciones técnicas generadas con XML ID del módulo, sin binding a
+  menús ni acciones de ventana; se limpian al eliminar el formato.
+
+### 24.3 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `point_of_sale`,
+  `product_custom_margin`, `atlas_report_studio` y `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **49 pruebas, 0 fallos, 0 errores** (42 del addon principal y 7 del puente
+  POS).
+- Cobertura: compilador y límites, seguridad y multi-compañía, ciclo de vida
+  (publicar, versionar, rollback, archivar, prioridad, duplicar, borrar),
+  render real de todas las variantes, secciones y estilos, regresión de
+  descuento global de `product_custom_margin` y perfil POS.
+- Prueba de humo UI `TestAtlasReportUI` en navegador real (etiqueta
+  `atlas_report_ui`, excluida del CI estándar): **1 prueba, 0 fallos**; abre el
+  editor, verifica la vista previa y publica desde la interfaz.
+- Ruff `0.17.2`: check y format check OK. `node --check` de los tres archivos
+  JavaScript, parseo de todos los XML y `compileall` OK.
+- CI de GitHub actualizado para instalar los dos addons nuevos y ejecutar sus
+  pruebas junto con los addons existentes.
+
+### 24.4 Archivos incorporados y modificados
+
+- `addons/atlas_report_studio/`: modelos, servicios de perfiles y compilador,
+  seguridad, vistas, acciones, menús, editor OWL, pruebas, README y licencia.
+- `addons/atlas_report_studio_pos/`: configuración POS, perfil del ticket,
+  plantilla de vista previa, parches OWL, pruebas, README y licencia.
+- `.github/workflows/ci.yml`: instalación de `sale_management`,
+  `purchase_stock`, `atlas_report_studio`, `atlas_report_studio_pos` y nuevos
+  test tags, excluyendo `atlas_report_ui`.
+- `README.md` raíz: fichas de los dos addons nuevos.
+- `CAMBIOS.md`: esta sección.
+
+### 24.5 Pendientes y fase 5
+
+1. Implementar el modo tema por herencia QWeb para los reportes no certificados
+   del catálogo (remisiones, recepción, inventario, pagos, estados de cuenta,
+   producción, etiquetas, etc.).
+2. Evaluar un renderer OWL propio para rediseño completo del ticket POS,
+   coordinado con `pos_bcv_multi_currency`, `pos_ve_fiscal` y los demás addons
+   que heredan `point_of_sale.OrderReceipt`.
+3. Certificar variantes legales por localización (por ejemplo, documentos
+   fiscales venezolanos) con pruebas de regresión específicas.
+4. Añadir más perfiles certificados según prioridad del negocio.

@@ -1,0 +1,132 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="pos_preview">
+        <html lang="es">
+            <head>
+                <meta charset="utf-8"/>
+                <meta name="viewport" content="width=device-width, initial-scale=1"/>
+                <title>Vista previa ticket POS</title>
+                <style type="text/css">
+                    html, body { margin: 0; padding: 0; background: #e5e7eb; }
+                    body { padding: 16px 10px 24px; }
+                    .preview-label {
+                        width: 304px; max-width: 100%; margin: 0 auto 8px;
+                        color: #6b7280; font: 600 11px/1.3 Arial, sans-serif;
+                        text-align: center; text-transform: uppercase; letter-spacing: .5px;
+                    }
+                    .ticket {
+                        width: 304px; max-width: 100%; margin: 0 auto; padding: 12px 13px 16px;
+                        box-sizing: border-box; background: #ffffff;
+                        box-shadow: 0 3px 14px rgba(15, 23, 42, .14);
+                        font-size: 12px; line-height: 1.35;
+                    }
+                    .center { text-align: center; }
+                    .right { text-align: right; }
+                    .bold { font-weight: 700; }
+                    .muted { color: #6b7280; }
+                    .small { font-size: 10px; }
+                    .row { display: flex; justify-content: space-between; gap: 8px; }
+                    .lines { width: 100%; border-collapse: collapse; margin: 8px 0 6px; }
+                    .lines th { padding: 4px 0; border-bottom: 1px solid #d1d5db; font-size: 10px;
+                        text-transform: uppercase; letter-spacing: .3px; text-align: left; }
+                    .lines th.num, .lines td.num { text-align: right; white-space: nowrap; }
+                    .lines td { padding: 4px 1px; vertical-align: top; border-bottom: 1px dashed #e5e7eb; }
+                    .line-name { display: block; }
+                    .line-qty { display: block; color: #6b7280; font-size: 10px; }
+                    .sep { border: 0; border-top: 1px dashed #9ca3af; margin: 8px 0; }
+                    .total-row { font-size: 15px; font-weight: 700; }
+                    .pos-header { margin-bottom: 8px; padding-bottom: 7px; border-bottom: 1px dashed #9ca3af; }
+                    .pos-footer { margin-top: 8px; padding-top: 7px; border-top: 1px dashed #9ca3af;
+                        white-space: pre-line; text-align: center; }
+                    .powered { margin-top: 8px; text-align: center; color: #6b7280; font-size: 10px; }
+                </style>
+            </head>
+            <body>
+                <div class="preview-label">Vista previa de ejemplo · ticket POS no fiscal</div>
+                <div class="ticket"
+                     t-att-style="'border-top: 7px solid ' + layout['accent_color']
+                                  + '; font-family: ' + font_css
+                                  + '; color: ' + layout['text_color'] + ';'">
+                    <div class="pos-header center" t-if="layout['header_enabled']">
+                        <div class="bold" style="font-size: 14px;" t-out="layout['title_text']"/>
+                        <div t-if="layout['subtitle_text']" class="muted" t-out="layout['subtitle_text']"/>
+                    </div>
+
+                    <div class="center">
+                        <div class="bold" style="font-size: 13px;" t-out="sample['company_name']"/>
+                        <div t-if="sample['company_vat']" class="small" t-out="sample['company_vat']"/>
+                    </div>
+
+                    <hr class="sep"/>
+
+                    <div class="row small">
+                        <span>Recibo</span>
+                        <span class="bold" t-out="sample['order_ref']"/>
+                    </div>
+                    <div class="row small">
+                        <span>Fecha</span>
+                        <span t-out="sample['date']"/>
+                    </div>
+                    <div class="row small">
+                        <span>Atendido por</span>
+                        <span t-out="sample['cashier']"/>
+                    </div>
+                    <div class="row small">
+                        <span>Punto de venta</span>
+                        <span t-out="sample['config_name']"/>
+                    </div>
+
+                    <table class="lines">
+                        <thead>
+                            <tr>
+                                <th>Producto</th>
+                                <th class="num">Importe</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr t-foreach="sample['lines']" t-as="line">
+                                <td>
+                                    <span class="line-name" t-out="line['name']"/>
+                                    <span class="line-qty">
+                                        <t t-out="line['qty']"/> × <t t-out="line['price']"/>
+                                    </span>
+                                </td>
+                                <td class="num" t-out="line['subtotal']"/>
+                            </tr>
+                        </tbody>
+                    </table>
+
+                    <div class="row">
+                        <span>Subtotal</span>
+                        <span t-out="sample['subtotal']"/>
+                    </div>
+                    <div class="row">
+                        <span t-out="sample['tax_label']"/>
+                        <span t-out="sample['tax']"/>
+                    </div>
+                    <hr class="sep"/>
+                    <div class="row total-row">
+                        <span>Total</span>
+                        <span t-out="sample['total']"/>
+                    </div>
+                    <hr class="sep"/>
+                    <div class="row">
+                        <span t-out="sample['payment_method']"/>
+                        <span t-out="sample['payment_amount']"/>
+                    </div>
+                    <div class="row">
+                        <span>Cambio</span>
+                        <span t-out="sample['change']"/>
+                    </div>
+
+                    <div class="pos-footer" t-if="layout['footer_enabled']">
+                        <t t-out="layout['footer_text']"/>
+                    </div>
+                    <div class="powered" t-if="layout['show_powered_by']">
+                        Powered by <strong>Odoo</strong>
+                    </div>
+                </div>
+            </body>
+        </html>
+    </template>
+</odoo>

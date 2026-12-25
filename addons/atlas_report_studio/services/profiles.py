@@ -1,0 +1,1545 @@
+"""Perfiles certificados de formato para Atlas Formatos.
+
+Cada perfil declara el contrato de datos de un reporte de Odoo 19: variantes,
+secciones permitidas, etiquetas editables, opciones y pruebas de seleccion.
+El compilador solo puede emitir XML QWeb a partir de estos contratos; el
+usuario nunca introduce QWeb, Python, JavaScript ni CSS libre.
+"""
+
+from __future__ import annotations
+
+import re
+from copy import deepcopy
+from typing import Any
+
+from odoo.exceptions import UserError, ValidationError
+
+MODULE = "atlas_report_studio"
+HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+FONT_FAMILIES: dict[str, str] = {
+    "sans": "'Helvetica Neue', Helvetica, Arial, sans-serif",
+    "serif": "Georgia, 'Times New Roman', serif",
+    "mono": "'Courier New', Courier, monospace",
+}
+
+DEFAULT_STYLE: dict[str, Any] = {
+    "accent_color": "#0f766e",
+    "text_color": "#111827",
+    "muted_color": "#6b7280",
+    "border_color": "#d1d5db",
+    "font_family": "sans",
+    "font_size": 10,
+    "compact": False,
+}
+
+CUSTOM_SECTION: dict[str, Any] = {
+    "key": "custom",
+    "label": "Texto adicional",
+    "help": "Texto libre al final del documento.",
+    "options": (
+        {
+            "key": "text",
+            "label": "Texto",
+            "type": "textarea",
+            "default": "",
+            "max_length": 1200,
+        },
+    ),
+}
+
+LINE_OPTIONS: tuple[dict[str, Any], ...] = (
+    {
+        "key": "show_sku",
+        "label": "Mostrar código de producto",
+        "type": "bool",
+        "default": True,
+    },
+    {
+        "key": "show_discount",
+        "label": "Mostrar columna de descuento",
+        "type": "bool",
+        "default": True,
+    },
+    {
+        "key": "show_taxes",
+        "label": "Mostrar columna de impuestos",
+        "type": "bool",
+        "default": True,
+    },
+)
+
+
+def esc(value: Any) -> str:
+    """Escapa texto para usarlo como contenido XML."""
+    text = "" if value is None else str(value)
+    return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _as_bool(value: Any, name: str) -> bool:
+    """Valida un booleano del esquema."""
+    if not isinstance(value, bool):
+        raise ValidationError(f"El campo {name!r} debe ser verdadero o falso.")
+    return value
+
+
+def _as_text(value: Any, name: str, max_length: int) -> str:
+    """Valida un texto del esquema y limita su longitud."""
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise ValidationError(f"El campo {name!r} debe ser texto.")
+    clean = value.strip()
+    if len(clean) > max_length:
+        raise ValidationError(f"El campo {name!r} supera el máximo de {max_length} caracteres.")
+    return clean
+
+
+STYLE_COLOR_KEYS = ("accent_color", "text_color", "muted_color", "border_color")
+
+
+def _normalize_style_colors(raw: dict[str, Any], style: dict[str, Any]) -> None:
+    """Valida y aplica los colores hexadecimales del estilo."""
+    for key in STYLE_COLOR_KEYS:
+        if key not in raw:
+            continue
+        value = raw[key]
+        if not isinstance(value, str) or not HEX_COLOR_RE.match(value):
+            raise ValidationError(f"El color {key!r} debe tener formato hexadecimal #RRGGBB.")
+        style[key] = value.lower()
+
+
+def _normalize_style_font(raw: dict[str, Any], style: dict[str, Any]) -> None:
+    """Valida y aplica tipografía, tamaño y modo compacto."""
+    if "font_family" in raw:
+        if raw["font_family"] not in FONT_FAMILIES:
+            raise ValidationError("La tipografía seleccionada no está permitida.")
+        style["font_family"] = raw["font_family"]
+    if "font_size" in raw:
+        size = raw["font_size"]
+        if isinstance(size, bool) or not isinstance(size, int) or not 8 <= size <= 16:
+            raise ValidationError("El tamaño de letra debe ser un entero entre 8 y 16.")
+        style["font_size"] = size
+    if "compact" in raw:
+        style["compact"] = _as_bool(raw["compact"], "compact")
+
+
+def normalize_style(raw: Any) -> dict[str, Any]:
+    """Valida y completa el bloque de estilo."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValidationError("El estilo del formato debe ser un objeto.")
+    style = deepcopy(DEFAULT_STYLE)
+    _normalize_style_colors(raw, style)
+    _normalize_style_font(raw, style)
+    return style
+
+
+class ReportProfile:
+    """Contrato base de un formato certificado."""
+
+    code: str = ""
+    name: str = ""
+    area: str = ""
+    model: str = ""
+    source_report_names: tuple[str, ...] = ()
+    variants: tuple[dict[str, str], ...] = ()
+    sections: tuple[dict[str, Any], ...] = ()
+    labels: dict[str, tuple[str, str]] = {}
+    client_side: bool = False
+    totals_template: str = "account.document_tax_totals"
+    include_custom_section: bool = True
+
+    def __init__(self, variant_code: str, spec: dict[str, Any]) -> None:
+        """Asocia el perfil a una variante y a una especificación concreta."""
+        self.variant_code = variant_code
+        self.spec = spec
+        self.variant = self.get_variant(variant_code)
+
+    # ------------------------------------------------------------------
+    # Metadatos y normalizacion
+    # ------------------------------------------------------------------
+    def get_variant(self, variant_code: str) -> dict[str, str]:
+        """Devuelve la variante declarada o falla si no existe."""
+        for variant in self.variants:
+            if variant["code"] == variant_code:
+                return variant
+        raise ValidationError(
+            f"La variante {variant_code!r} no existe en el formato {self.code!r}."
+        )
+
+    def get_section(self, section_key: str) -> dict[str, Any]:
+        """Devuelve la definición de una sección."""
+        for section in self.sections:
+            if section["key"] == section_key:
+                return section
+        raise ValidationError(f"La sección {section_key!r} no está permitida.")
+
+    def _all_sections(self) -> tuple[dict[str, Any], ...]:
+        """Incluye la sección común de texto adicional."""
+        if not self.include_custom_section:
+            return self.sections
+        return (*self.sections, CUSTOM_SECTION)
+
+    def _label_metadata(self) -> list[dict[str, str]]:
+        """Convierte el mapa de etiquetas a una lista para la interfaz."""
+        return [
+            {"key": key, "label": label, "default": default}
+            for key, (label, default) in self.labels.items()
+        ]
+
+    def default_spec(self, variant_code: str) -> dict[str, Any]:
+        """Construye una especificación válida con los valores del perfil."""
+        variant = self.get_variant(variant_code)
+        sections = []
+        for section in self._all_sections():
+            options = {}
+            for option in section.get("options", ()):
+                options[option["key"]] = deepcopy(option.get("default"))
+            sections.append(
+                {
+                    "key": section["key"],
+                    "enabled": bool(section.get("enabled", True)),
+                    "options": options,
+                }
+            )
+        return {
+            "schema": 1,
+            "title": variant["title"],
+            "style": normalize_style({}),
+            "labels": {key: default for key, (_label, default) in self.labels.items()},
+            "sections": sections,
+        }
+
+    def normalize_spec(self, raw: Any) -> dict[str, Any]:
+        """Valida la especificación y devuelve una versión canónica."""
+        if not isinstance(raw, dict):
+            raise ValidationError("La especificación del formato debe ser un objeto JSON.")
+        if raw.get("schema", 1) != 1:
+            raise ValidationError("La versión de esquema del formato no está soportada.")
+        title = _as_text(raw.get("title"), "title", 120) or self.variant["title"]
+        return {
+            "schema": 1,
+            "title": title,
+            "style": normalize_style(raw.get("style")),
+            "labels": self._normalize_labels(raw.get("labels")),
+            "sections": self._normalize_sections(raw.get("sections")),
+        }
+
+    def _normalize_labels(self, labels_raw: Any) -> dict[str, str]:
+        """Valida las etiquetas personalizadas y completa sus valores por defecto."""
+        if labels_raw is None:
+            labels_raw = {}
+        if not isinstance(labels_raw, dict):
+            raise ValidationError("Las etiquetas del formato deben ser un objeto.")
+        labels = {key: default for key, (_label, default) in self.labels.items()}
+        for key, value in labels_raw.items():
+            if key in self.labels:
+                labels[key] = _as_text(value, f"labels.{key}", 160)
+        return labels
+
+    def _normalize_option(
+        self, section_key: str, option_def: dict[str, Any], options_raw: dict[str, Any]
+    ) -> Any:
+        """Valida el valor de una opción de sección según su tipo declarado."""
+        option_key = option_def["key"]
+        option_name = f"sections.{section_key}.options.{option_key}"
+        value = options_raw.get(option_key, option_def.get("default"))
+        kind = option_def["type"]
+        if kind == "bool":
+            return _as_bool(value, option_name)
+        if kind == "text":
+            return _as_text(value, option_name, option_def.get("max_length", 160))
+        if kind == "textarea":
+            return _as_text(value, option_name, option_def.get("max_length", 1200))
+        raise ValidationError(f"Tipo de opción no soportado en {section_key!r}: {kind!r}.")
+
+    def _normalize_section(
+        self,
+        entry: Any,
+        allowed: dict[str, dict[str, Any]],
+        seen: set[str],
+    ) -> dict[str, Any]:
+        """Valida una sección, su habilitación y sus opciones."""
+        if not isinstance(entry, dict):
+            raise ValidationError("Cada sección debe ser un objeto.")
+        key = entry.get("key")
+        if key not in allowed:
+            raise ValidationError(f"La sección {key!r} no está permitida en este formato.")
+        if key in seen:
+            raise ValidationError(f"La sección {key!r} está repetida.")
+        seen.add(key)
+        section_def = allowed[key]
+        enabled = _as_bool(entry.get("enabled", True), f"sections.{key}.enabled")
+        options_raw = entry.get("options") or {}
+        if not isinstance(options_raw, dict):
+            raise ValidationError(f"Las opciones de la sección {key!r} deben ser un objeto.")
+        options = {
+            option_def["key"]: self._normalize_option(key, option_def, options_raw)
+            for option_def in section_def.get("options", ())
+        }
+        return {"key": key, "enabled": enabled, "options": options}
+
+    def _normalize_sections(self, sections_raw: Any) -> list[dict[str, Any]]:
+        """Valida el orden de secciones y agrega las omitidas como deshabilitadas."""
+        if sections_raw is None:
+            sections_raw = []
+        if not isinstance(sections_raw, list):
+            raise ValidationError("Las secciones del formato deben ser una lista.")
+        allowed = {section["key"]: section for section in self._all_sections()}
+        seen: set[str] = set()
+        sections = [self._normalize_section(entry, allowed, seen) for entry in sections_raw]
+        for section in self._all_sections():
+            if section["key"] not in seen:
+                options = {
+                    option["key"]: deepcopy(option.get("default"))
+                    for option in section.get("options", ())
+                }
+                sections.append({"key": section["key"], "enabled": False, "options": options})
+        return sections
+
+    def metadata(self) -> dict[str, Any]:
+        """Describe el perfil para la interfaz del editor."""
+        return {
+            "code": self.code,
+            "name": self.name,
+            "area": self.area,
+            "model": self.model,
+            "client_side": self.client_side,
+            "has_pdf": not self.client_side,
+            "variants": [dict(variant) for variant in self.variants],
+            "sections": [
+                {
+                    "key": section["key"],
+                    "label": section["label"],
+                    "help": section.get("help", ""),
+                    "options": [deepcopy(option) for option in section.get("options", ())],
+                }
+                for section in self._all_sections()
+            ],
+            "labels": self._label_metadata(),
+        }
+
+    # ------------------------------------------------------------------
+    # Disponibilidad, acciones y registros
+    # ------------------------------------------------------------------
+    def source_actions(self, env: Any) -> Any:
+        """Devuelve las acciones de reporte originales instaladas para el perfil."""
+        if not self.source_report_names:
+            return env["ir.actions.report"].sudo().browse()
+        return (
+            env["ir.actions.report"]
+            .sudo()
+            .search([("report_name", "in", list(self.source_report_names))], order="id")
+        )
+
+    def is_available(self, env: Any) -> bool:
+        """Indica si el módulo que provee el perfil está instalado."""
+        return bool(self.source_actions(env))
+
+    def get_base_action(self, env: Any) -> Any:
+        """Devuelve una acción original para copiar ajustes de impresión."""
+        action = self.source_actions(env)[:1]
+        if not action:
+            raise UserError(
+                f"El formato {self.name!r} no tiene una acción de reporte disponible. "
+                "Instale el módulo correspondiente."
+            )
+        return action
+
+    def get_source_report_name(self, env: Any, variant_code: str) -> str:
+        """Nombre técnico de plantilla usado al probar una variante."""
+        actions = self.source_actions(env)
+        if not actions:
+            raise UserError(f"No hay acciones de reporte disponibles para {self.name!r}.")
+        return actions[0].report_name
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """Indica si un documento corresponde a la variante y acción originales."""
+        raise NotImplementedError
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Indica si un documento corresponde a la variante para vista previa."""
+        return self.matches(doc, "", variant_code)
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Devuelve documentos de ejemplo para la vista previa."""
+        raise NotImplementedError
+
+    def render_preview_html(self, env: Any, template: Any, res_id: int | None = None) -> str:
+        """Vista previa HTML para perfiles del lado cliente (POS)."""
+        raise UserError("Este formato no tiene vista previa HTML directa.")
+
+    # ------------------------------------------------------------------
+    # Utilidades de plantilla
+    # ------------------------------------------------------------------
+    def _section(self, key: str) -> dict[str, Any] | None:
+        for section in self.spec.get("sections", []):
+            if section["key"] == key:
+                return section
+        return None
+
+    def _enabled(self, key: str) -> bool:
+        section = self._section(key)
+        return bool(section and section.get("enabled"))
+
+    def _options(self, key: str) -> dict[str, Any]:
+        section = self._section(key) or {}
+        return section.get("options") or {}
+
+    def _label(self, key: str, auto: str) -> str:
+        """Devuelve la etiqueta personalizada o el texto automático."""
+        value = (self.spec.get("labels") or {}).get(key, "")
+        return value.strip() or auto
+
+    def _title(self) -> str:
+        return (self.spec.get("title") or self.variant["title"]).strip()
+
+    def render_body(self) -> str:
+        """Genera el cuerpo QWeb del documento a partir de las secciones."""
+        parts: list[str] = []
+        for section in self.spec.get("sections", []):
+            if not section.get("enabled"):
+                continue
+            key = section["key"]
+            content = self.render_section(key, section.get("options") or {})
+            if content:
+                parts.append(f'<div class="atlas-section atlas-section-{key}">{content}</div>')
+        return "\n".join(parts)
+
+    def render_section(self, key: str, options: dict[str, Any]) -> str:
+        """Genera una sección concreta; las subclases sobreescriben este método."""
+        if key == "custom":
+            return self._custom_xml(options)
+        return ""
+
+    def render_header_setup(self) -> str:
+        """Variables QWeb que se pasan al layout externo de Odoo."""
+        return ""
+
+    def _header_xml(self) -> str:
+        """Cabecera visual del documento con título, número y estado."""
+        title = esc(self._title())
+        draft = esc(self._label("draft", "BORRADOR"))
+        cancelled = esc(self._label("cancelled", "CANCELADO"))
+        return f"""
+<div class="atlas-header">
+  <table class="atlas-header-table"><tr>
+    <td class="atlas-header-main">
+      <div class="atlas-title">{title}</div>
+      <div class="atlas-doc-name"><span t-field="o.name"/></div>
+    </td>
+    <td class="atlas-header-side">
+      <div t-if="o.state == 'draft'" class="atlas-badge">{draft}</div>
+      <div t-if="o.state == 'cancel'" class="atlas-badge atlas-badge-cancel">{cancelled}</div>
+    </td>
+  </tr></table>
+</div>
+"""
+
+    def _contact_xml(self, partner_expr: str) -> str:
+        """Bloque de contacto y dato fiscal del partner indicado."""
+        return f"""
+<div t-field="{partner_expr}"
+     t-options='{{"widget": "contact", "fields": ["address", "name", "phone"],
+                  "no_marker": True, "phone_icons": True}}'/>
+<div t-if="{partner_expr}.vat" class="atlas-vat">
+  <t t-out="o.company_id.account_fiscal_country_id.vat_label or 'ID fiscal'"/>:
+  <span t-field="{partner_expr}.vat"/>
+</div>
+"""
+
+    def _parties_xml(
+        self,
+        primary_label: str,
+        secondary_label: str = "",
+        secondary_expr: str = "",
+        secondary_condition: str = "",
+    ) -> str:
+        """Tabla de partes del documento: cliente/proveedor y dirección secundaria."""
+        primary = f"""
+<td class="atlas-party"
+    t-att-style="'width: 48%;' if ({secondary_condition}) else 'width: 100%;'">
+  <div class="atlas-kicker">{esc(primary_label)}</div>
+  {self._contact_xml("o.partner_id")}
+</td>"""
+        if not secondary_expr:
+            return f'<table class="atlas-parties"><tr>{primary}</tr></table>'
+        secondary = f"""
+<td t-if="{secondary_condition}" class="atlas-party atlas-party-secondary" style="width: 48%;">
+  <div class="atlas-kicker">{esc(secondary_label)}</div>
+  {self._contact_xml(secondary_expr)}
+</td>"""
+        return f'<table class="atlas-parties"><tr>{primary}{secondary}</tr></table>'
+
+    def _meta_xml(self, cells: list[tuple[str, str]]) -> str:
+        """Rejilla de datos de cabecera del documento."""
+        rendered = []
+        for label, value_xml in cells:
+            rendered.append(
+                '<td class="atlas-meta-cell">'
+                f'<div class="atlas-meta-label">{esc(label)}</div>'
+                f'<div class="atlas-meta-value">{value_xml}</div>'
+                "</td>"
+            )
+        return '<table class="atlas-meta"><tr>' + "".join(rendered) + "</tr></table>"
+
+    def _text_value(self, expr: str) -> str:
+        """Valor de texto escapado o guion cuando está vacío."""
+        return f'<span t-if="{expr}" t-out="{expr}"/><span t-else="" class="atlas-empty">—</span>'
+
+    def _date_value(self, expr: str) -> str:
+        """Valor de fecha con formato local o guion cuando está vacío."""
+        return (
+            f'<span t-if="{expr}" t-field="{expr}" t-options=\'{{"widget": "date"}}\'/>'
+            '<span t-else="" class="atlas-empty">—</span>'
+        )
+
+    def _totals_xml(
+        self, *, words: bool = False, global_discount_condition: str | None = None
+    ) -> str:
+        """Tabla de totales con el widget estándar de impuestos de Odoo."""
+        total_label = esc(self._label("total", "Total"))
+        words_xml = ""
+        if words:
+            words_xml = (
+                '<div class="atlas-words" '
+                't-if="o.company_id.display_invoice_amount_total_words and o.amount_total_words">'
+                "<strong>Total en letras:</strong> "
+                '<span t-field="o.amount_total_words"/></div>'
+            )
+        discount_xml = ""
+        if global_discount_condition is not None:
+            condition = (
+                "'margin_global_discount_applied_value' in o._fields "
+                f"and ({global_discount_condition}) "
+                "and o.margin_global_discount_applied_value"
+            )
+            discount_xml = f"""
+  <t t-if="{esc(condition)}">
+    <table class="table table-borderless atlas-global-discount">
+      <tbody>
+        <tr>
+          <td>
+            <span>Descuento global</span>
+            <t t-if="o.margin_global_discount_applied_type == 'percent'">
+              (<t t-out="o.margin_global_discount_applied_value"/>%)
+            </t>
+          </td>
+          <td class="text-end">
+            <span t-out="-o.margin_global_discount_amount"
+                  t-options='{{"widget": "monetary", "display_currency": o.currency_id}}'/>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </t>"""
+        return f"""
+<div class="atlas-totals-wrap">
+  {discount_xml}
+  <table class="table table-borderless atlas-totals">
+    <t t-if="o.tax_totals">
+      <t t-call="{self.totals_template}">
+        <t t-set="tax_totals" t-value="o.tax_totals"/>
+        <t t-set="currency" t-value="o.currency_id"/>
+      </t>
+    </t>
+    <t t-else="">
+      <tr class="o_total">
+        <td><strong>{total_label}</strong></td>
+        <td class="text-end"><strong t-field="o.amount_total"
+            t-options='{{"widget": "monetary", "display_currency": o.currency_id}}'/></td>
+      </tr>
+    </t>
+  </table>
+  {words_xml}
+</div>
+"""
+
+    def _custom_xml(self, options: dict[str, Any]) -> str:
+        """Texto libre escapado; los saltos de línea se conservan con CSS."""
+        text = options.get("text") or ""
+        if not text.strip():
+            return ""
+        return f'<div class="atlas-custom-text">{esc(text)}</div>'
+
+    def _line_colspan(self, show_discount: bool, show_taxes: bool) -> int:
+        return 3 + int(show_discount) + int(show_taxes)
+
+
+class AccountInvoiceProfile(ReportProfile):
+    """Facturas, facturas de proveedor y notas de crédito/débito."""
+
+    code = "account.invoice"
+    name = "Facturas y notas (Contabilidad)"
+    area = "Contabilidad"
+    model = "account.move"
+    source_report_names = (
+        "account.report_invoice_with_payments",
+        "account.report_invoice",
+    )
+    variants = (
+        {"code": "out_invoice", "label": "Factura de cliente", "title": "Factura"},
+        {
+            "code": "in_invoice",
+            "label": "Factura de proveedor",
+            "title": "Factura de proveedor",
+        },
+        {
+            "code": "out_refund",
+            "label": "Nota de crédito de cliente",
+            "title": "Nota de crédito",
+        },
+        {
+            "code": "in_refund",
+            "label": "Nota de crédito de proveedor",
+            "title": "Nota de crédito de proveedor",
+        },
+    )
+    labels = {
+        "partner": ("Cliente / Proveedor", ""),
+        "shipping": ("Dirección de envío", ""),
+        "date": ("Fecha", ""),
+        "due_date": ("Vencimiento", ""),
+        "reference": ("Referencia", ""),
+        "origin": ("Origen", ""),
+        "description": ("Descripción", ""),
+        "quantity": ("Cantidad", ""),
+        "unit_price": ("Precio unitario", ""),
+        "discount": ("Desc. %", ""),
+        "taxes": ("Impuestos", ""),
+        "amount": ("Importe", ""),
+        "subtotal": ("Subtotal", ""),
+        "total": ("Total", "Total"),
+        "payments": ("Pagos", ""),
+        "paid_on": ("Pagado el", ""),
+        "reversed_on": ("Revertido el", ""),
+        "amount_due": ("Saldo pendiente", ""),
+        "notes": ("Notas", ""),
+        "draft": ("Estado borrador", ""),
+        "cancelled": ("Estado cancelado", ""),
+    }
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título, número y estado."},
+        {"key": "parties", "label": "Cliente / Proveedor", "help": "Datos del socio."},
+        {
+            "key": "meta",
+            "label": "Datos del documento",
+            "help": "Fecha, vencimiento y referencias.",
+        },
+        {
+            "key": "lines",
+            "label": "Detalle de líneas",
+            "help": "Tabla de productos, cantidades, impuestos e importes.",
+            "options": LINE_OPTIONS,
+        },
+        {"key": "totals", "label": "Totales", "help": "Subtotales, impuestos y total."},
+        {"key": "payments", "label": "Pagos", "help": "Pagos aplicados y saldo pendiente."},
+        {"key": "notes", "label": "Notas y condiciones", "help": "Notas fiscales y de pago."},
+    )
+
+    def _is_vendor(self) -> bool:
+        return self.variant_code in ("in_invoice", "in_refund")
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """Una variante de contabilidad coincide por el tipo de movimiento."""
+        return source_report_name in self.source_report_names and doc.move_type == variant_code
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Coincidencia por tipo de movimiento para vista previa."""
+        return doc.move_type == variant_code
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Busca movimientos contables de la variante en la compañía."""
+        return (
+            env["account.move"]
+            .sudo()
+            .search(
+                [
+                    ("company_id", "=", company.id),
+                    ("move_type", "=", variant_code),
+                ],
+                order="id desc",
+                limit=limit,
+            )
+        )
+
+    def get_source_report_name(self, env: Any, variant_code: str) -> str:
+        """Usa la variante con pagos cuando está instalada para probar el máximo."""
+        actions = self.source_actions(env)
+        for action in actions:
+            if action.report_name == "account.report_invoice_with_payments":
+                return action.report_name
+        return super().get_source_report_name(env, variant_code)
+
+    def render_section(self, key: str, options: dict[str, Any]) -> str:
+        """Genera cada sección del formato de facturas y notas."""
+        if key == "header":
+            return self._header_xml()
+        if key == "parties":
+            primary = self._label("partner", "Proveedor" if self._is_vendor() else "Cliente")
+            return self._parties_xml(
+                primary_label=primary,
+                secondary_label=self._label("shipping", "Enviar a"),
+                secondary_expr="o.partner_shipping_id",
+                secondary_condition=(
+                    "o.partner_shipping_id and o.partner_shipping_id != o.partner_id"
+                ),
+            )
+        if key == "meta":
+            cells = [
+                (self._label("date", "Fecha"), self._date_value("o.invoice_date")),
+                (self._label("due_date", "Vencimiento"), self._date_value("o.invoice_date_due")),
+                (
+                    self._label("reference", "Referencia"),
+                    self._text_value("o.ref or o.name"),
+                ),
+                (self._label("origin", "Origen"), self._text_value("o.invoice_origin")),
+            ]
+            return self._meta_xml(cells)
+        if key == "lines":
+            return self._lines_xml(options)
+        if key == "totals":
+            return self._totals_xml(
+                words=True, global_discount_condition="o.move_type == 'in_invoice'"
+            )
+        if key == "payments":
+            return self._payments_xml()
+        if key == "notes":
+            return self._notes_xml()
+        return super().render_section(key, options)
+
+    def _lines_xml(self, options: dict[str, Any]) -> str:
+        """Tabla de líneas del movimiento contable."""
+        show_sku = bool(options.get("show_sku"))
+        show_discount = bool(options.get("show_discount"))
+        show_taxes = bool(options.get("show_taxes"))
+        description = esc(self._label("description", "Descripción"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        unit_price = esc(self._label("unit_price", "Precio unitario"))
+        discount = esc(self._label("discount", "Desc. %"))
+        taxes = esc(self._label("taxes", "Impuestos"))
+        amount = esc(self._label("amount", "Importe"))
+        empty = esc(self._label("no_lines", "Sin líneas para mostrar."))
+        sku_xml = ""
+        if show_sku:
+            sku_xml = (
+                '<span t-if="line.product_id and line.product_id.default_code" '
+                'class="atlas-sku">[<t t-out="line.product_id.default_code"/>]</span> '
+            )
+        return f"""
+<t t-set="atlas_lines" t-value="o.invoice_line_ids"/>
+<t t-set="atlas_product_lines"
+   t-value="atlas_lines.filtered(lambda l: l.display_type == 'product')"/>
+<t t-set="atlas_show_discount"
+   t-value="{str(show_discount).lower()} and any(l.discount for l in atlas_product_lines)"/>
+<t t-set="atlas_show_taxes"
+   t-value="{str(show_taxes).lower()} and any(l.tax_ids for l in atlas_product_lines)"/>
+<t t-set="atlas_colspan"
+   t-value="3 + (1 if atlas_show_discount else 0) + (1 if atlas_show_taxes else 0)"/>
+<table class="table atlas-lines">
+  <thead>
+    <tr>
+      <th class="text-start">{description}</th>
+      <th class="text-end">{quantity}</th>
+      <th class="text-end">{unit_price}</th>
+      <th t-if="atlas_show_discount" class="text-end">{discount}</th>
+      <th t-if="atlas_show_taxes" class="text-end">{taxes}</th>
+      <th class="text-end">{amount}</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr t-if="not atlas_lines">
+      <td t-att-colspan="atlas_colspan" class="text-center atlas-empty">{empty}</td>
+    </tr>
+    <t t-foreach="atlas_lines" t-as="line">
+      <tr t-if="line.display_type in ('line_section', 'line_subsection')"
+          class="atlas-line-section">
+        <td t-att-colspan="atlas_colspan">
+          <span t-field="line.name" t-options='{{"widget": "text"}}'/>
+        </td>
+      </tr>
+      <tr t-elif="line.display_type == 'line_note'" class="atlas-line-note">
+        <td t-att-colspan="atlas_colspan">
+          <span t-field="line.name" t-options='{{"widget": "text"}}'/>
+        </td>
+      </tr>
+      <tr t-else="" class="atlas-line">
+        <td class="atlas-line-desc">{sku_xml}<span t-field="line.name"
+            t-options='{{"widget": "text"}}'/></td>
+        <td class="text-end text-nowrap">
+          <span t-field="line.quantity"/>
+          <span t-field="line.product_uom_id" groups="uom.group_uom"/>
+        </td>
+        <td class="text-end text-nowrap"><span t-field="line.price_unit"/></td>
+        <td t-if="atlas_show_discount" class="text-end text-nowrap">
+          <span t-field="line.discount"/>%
+        </td>
+        <td t-if="atlas_show_taxes" class="text-end">
+          <span t-out="', '.join([(t.tax_label or t.name) for t in line.tax_ids])"/>
+        </td>
+        <td class="text-end text-nowrap">
+          <span t-if="o.company_price_include == 'tax_included'" t-field="line.price_total"
+                t-options='{{"widget": "monetary", "display_currency": o.currency_id}}'/>
+          <span t-else="" t-field="line.price_subtotal"
+                t-options='{{"widget": "monetary", "display_currency": o.currency_id}}'/>
+        </td>
+      </tr>
+    </t>
+  </tbody>
+</table>
+"""
+
+    def _payments_xml(self) -> str:
+        """Pagos aplicados y saldo pendiente para la variante con pagos."""
+        title = esc(self._label("payments", "Pagos"))
+        paid = esc(self._label("paid_on", "Pagado el"))
+        reversed_label = esc(self._label("reversed_on", "Revertido el"))
+        due = esc(self._label("amount_due", "Saldo pendiente"))
+        return f"""
+<t t-set="atlas_payments"
+   t-value="o.sudo().invoice_payments_widget.get('content', [])
+            if o.sudo().invoice_payments_widget else []"/>
+<div class="atlas-payments"
+     t-if="env.context.get('atlas_report_source', 'account.report_invoice_with_payments')
+           == 'account.report_invoice_with_payments' and atlas_payments">
+  <div class="atlas-section-title">{title}</div>
+  <table class="table table-borderless atlas-payments-table">
+    <tbody>
+      <tr t-foreach="atlas_payments" t-as="payment">
+        <td>
+          <t t-if="payment['is_refund']">{reversed_label} </t>
+          <t t-else="">{paid} </t>
+          <span t-out="payment['date']" t-options='{{"widget": "date"}}'/>
+        </td>
+        <td class="text-end">
+          <span t-out="payment['amount']"
+                t-options='{{"widget": "monetary", "display_currency": o.currency_id}}'/>
+        </td>
+      </tr>
+      <tr class="atlas-due-row">
+        <td><strong>{due}</strong></td>
+        <td class="text-end"><strong t-field="o.amount_residual"
+            t-options='{{"widget": "monetary", "display_currency": o.currency_id}}'/></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+"""
+
+    def _notes_xml(self) -> str:
+        """Notas de posición fiscal, notas legales y término de pago."""
+        title = esc(self._label("notes", "Notas"))
+        return f"""
+<div class="atlas-notes">
+  <div class="atlas-section-title">{title}</div>
+  <div t-if="not is_html_empty(o.fiscal_position_id.note)" class="atlas-note">
+    <span t-field="o.fiscal_position_id.note"/>
+  </div>
+  <div t-if="not is_html_empty(o.taxes_legal_notes)" class="atlas-note">
+    <span t-field="o.taxes_legal_notes"/>
+  </div>
+  <div t-if="o.invoice_payment_term_id and o.invoice_payment_term_id.note"
+       class="atlas-note">
+    <span t-field="o.invoice_payment_term_id.note"/>
+  </div>
+</div>
+"""
+
+
+class SaleOrderProfile(ReportProfile):
+    """Presupuestos, ordenes de venta y facturas proforma."""
+
+    code = "sale.order"
+    name = "Presupuestos y ordenes de venta"
+    area = "Ventas"
+    model = "sale.order"
+    source_report_names = ("sale.report_saleorder", "sale.report_saleorder_pro_forma")
+    variants = (
+        {"code": "quotation", "label": "Presupuesto", "title": "Presupuesto"},
+        {"code": "order", "label": "Orden de venta", "title": "Orden de venta"},
+        {"code": "proforma", "label": "Factura proforma", "title": "Factura proforma"},
+    )
+    labels = {
+        "partner": ("Cliente", "Cliente"),
+        "shipping": ("Dirección de envío", "Enviar a"),
+        "date": ("Fecha", "Fecha"),
+        "validity": ("Validez", "Válido hasta"),
+        "reference": ("Referencia del cliente", "Su referencia"),
+        "salesperson": ("Asesor comercial", "Asesor"),
+        "description": ("Descripción", "Descripción"),
+        "quantity": ("Cantidad", "Cantidad"),
+        "unit_price": ("Precio unitario", "Precio unitario"),
+        "discount": ("Descuento", "Desc. %"),
+        "taxes": ("Impuestos", "Impuestos"),
+        "amount": ("Importe", "Importe"),
+        "total": ("Total", "Total"),
+        "terms": ("Términos y condiciones", "Términos y condiciones"),
+        "signature": ("Firma", "Aceptación del cliente"),
+        "draft": ("Estado borrador", "BORRADOR"),
+        "cancelled": ("Estado cancelado", "CANCELADO"),
+    }
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título, número y estado."},
+        {"key": "parties", "label": "Cliente", "help": "Datos del cliente y envío."},
+        {"key": "meta", "label": "Datos del presupuesto", "help": "Fecha, validez y asesor."},
+        {
+            "key": "lines",
+            "label": "Detalle de líneas",
+            "help": "Productos, cantidades, precios e impuestos.",
+            "options": LINE_OPTIONS,
+        },
+        {"key": "totals", "label": "Totales", "help": "Subtotales, impuestos y total."},
+        {
+            "key": "terms",
+            "label": "Términos y condiciones",
+            "help": "Notas del pedido y posición fiscal.",
+        },
+        {
+            "key": "signature",
+            "label": "Firma",
+            "help": "Línea de aceptación del cliente.",
+            "options": (
+                {
+                    "key": "show_acceptance",
+                    "label": "Mostrar línea de aceptación",
+                    "type": "bool",
+                    "default": True,
+                },
+            ),
+        },
+    )
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """La proforma depende de la acción; presupuesto/orden dependen del estado."""
+        if source_report_name == "sale.report_saleorder_pro_forma":
+            return variant_code == "proforma"
+        if source_report_name != "sale.report_saleorder":
+            return False
+        expected = "quotation" if doc.state in ("draft", "sent") else "order"
+        return variant_code == expected
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Coincidencia de variante para vista previa y prueba de publicación."""
+        if variant_code == "proforma":
+            return doc.state in ("draft", "sent")
+        if variant_code == "quotation":
+            return doc.state in ("draft", "sent")
+        return doc.state not in ("draft", "sent")
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Busca pedidos de venta que correspondan a la variante."""
+        domain: list[Any] = [("company_id", "=", company.id)]
+        if variant_code in ("quotation", "proforma"):
+            domain.append(("state", "in", ["draft", "sent"]))
+        else:
+            domain.append(("state", "not in", ["draft", "sent"]))
+        return env["sale.order"].sudo().search(domain, order="id desc", limit=limit)
+
+    def get_source_report_name(self, env: Any, variant_code: str) -> str:
+        """La proforma usa su acción propia; el resto, el reporte de ventas."""
+        if variant_code == "proforma":
+            return "sale.report_saleorder_pro_forma"
+        return "sale.report_saleorder"
+
+    def render_section(self, key: str, options: dict[str, Any]) -> str:
+        """Genera cada sección del formato de ventas."""
+        if key == "header":
+            return self._header_xml()
+        if key == "parties":
+            return self._parties_xml(
+                primary_label=self._label("partner", "Cliente"),
+                secondary_label=self._label("shipping", "Enviar a"),
+                secondary_expr="o.partner_shipping_id",
+                secondary_condition=(
+                    "o.partner_shipping_id and o.partner_shipping_id != o.partner_id"
+                ),
+            )
+        if key == "meta":
+            cells = [
+                (self._label("date", "Fecha"), self._date_value("o.date_order")),
+                (self._label("validity", "Validez"), self._date_value("o.validity_date")),
+                (
+                    self._label("reference", "Su referencia"),
+                    self._text_value("o.client_order_ref"),
+                ),
+                (
+                    self._label("salesperson", "Asesor"),
+                    self._text_value("o.user_id.name"),
+                ),
+            ]
+            return self._meta_xml(cells)
+        if key == "lines":
+            return self._lines_xml(options)
+        if key == "totals":
+            return self._totals_xml()
+        if key == "terms":
+            return self._terms_xml()
+        if key == "signature":
+            return self._signature_xml(options)
+        return super().render_section(key, options)
+
+    def _lines_xml(self, options: dict[str, Any]) -> str:
+        """Tabla de líneas del pedido de venta."""
+        show_sku = bool(options.get("show_sku"))
+        show_discount = bool(options.get("show_discount"))
+        show_taxes = bool(options.get("show_taxes"))
+        description = esc(self._label("description", "Descripción"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        unit_price = esc(self._label("unit_price", "Precio unitario"))
+        discount = esc(self._label("discount", "Desc. %"))
+        taxes = esc(self._label("taxes", "Impuestos"))
+        amount = esc(self._label("amount", "Importe"))
+        empty = esc(self._label("no_lines", "Sin líneas para mostrar."))
+        sku_xml = ""
+        if show_sku:
+            sku_xml = (
+                '<span t-if="line.product_id and line.product_id.default_code" '
+                'class="atlas-sku">[<t t-out="line.product_id.default_code"/>]</span> '
+            )
+        return f"""
+<t t-set="atlas_lines" t-value="o._get_order_lines_to_report()"/>
+<t t-set="atlas_product_lines"
+   t-value="atlas_lines.filtered(lambda l: l.display_type == 'product')"/>
+<t t-set="atlas_show_discount"
+   t-value="{str(show_discount).lower()} and any(l.discount for l in atlas_product_lines)"/>
+<t t-set="atlas_show_taxes"
+   t-value="{str(show_taxes).lower()} and any(l.tax_ids for l in atlas_product_lines)"/>
+<t t-set="atlas_colspan"
+   t-value="3 + (1 if atlas_show_discount else 0) + (1 if atlas_show_taxes else 0)"/>
+<table class="table atlas-lines">
+  <thead>
+    <tr>
+      <th class="text-start">{description}</th>
+      <th class="text-end">{quantity}</th>
+      <th class="text-end">{unit_price}</th>
+      <th t-if="atlas_show_discount" class="text-end">{discount}</th>
+      <th t-if="atlas_show_taxes" class="text-end">{taxes}</th>
+      <th class="text-end">{amount}</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr t-if="not atlas_lines">
+      <td t-att-colspan="atlas_colspan" class="text-center atlas-empty">{empty}</td>
+    </tr>
+    <t t-foreach="atlas_lines" t-as="line">
+      <tr t-if="line.display_type in ('line_section', 'line_subsection')"
+          class="atlas-line-section">
+        <td t-att-colspan="atlas_colspan">
+          <span t-field="line.name" t-options='{{"widget": "text"}}'/>
+        </td>
+      </tr>
+      <tr t-elif="line.display_type == 'line_note'" class="atlas-line-note">
+        <td t-att-colspan="atlas_colspan">
+          <span t-field="line.name" t-options='{{"widget": "text"}}'/>
+        </td>
+      </tr>
+      <tr t-else="" class="atlas-line">
+        <td class="atlas-line-desc">{sku_xml}<span t-field="line.name"
+            t-options='{{"widget": "text"}}'/></td>
+        <td class="text-end text-nowrap">
+          <span t-field="line.product_uom_qty"/>
+          <span t-field="line.product_uom_id" groups="uom.group_uom"/>
+        </td>
+        <td class="text-end text-nowrap"><span t-field="line.price_unit"/></td>
+        <td t-if="atlas_show_discount" class="text-end text-nowrap">
+          <span t-field="line.discount"/>%
+        </td>
+        <td t-if="atlas_show_taxes" class="text-end">
+          <span t-out="', '.join([(t.tax_label or t.name) for t in line.tax_ids])"/>
+        </td>
+        <td class="text-end text-nowrap">
+          <span t-if="o.company_price_include == 'tax_included'" t-field="line.price_total"
+                t-options='{{"widget": "monetary", "display_currency": o.currency_id}}'/>
+          <span t-else="" t-field="line.price_subtotal"
+                t-options='{{"widget": "monetary", "display_currency": o.currency_id}}'/>
+        </td>
+      </tr>
+    </t>
+  </tbody>
+</table>
+"""
+
+    def _terms_xml(self) -> str:
+        """Condiciones del pedido, término de pago y posición fiscal."""
+        title = esc(self._label("terms", "Términos y condiciones"))
+        return f"""
+<div class="atlas-notes">
+  <div class="atlas-section-title">{title}</div>
+  <div t-if="not is_html_empty(o.note)" class="atlas-note">
+    <span t-field="o.note"/>
+  </div>
+  <div t-if="not is_html_empty(o.payment_term_id.note)" class="atlas-note">
+    <span t-field="o.payment_term_id.note"/>
+  </div>
+  <div t-if="o.fiscal_position_id and not is_html_empty(o.fiscal_position_id.note)"
+       class="atlas-note">
+    <span t-field="o.fiscal_position_id.note"/>
+  </div>
+</div>
+"""
+
+    def _signature_xml(self, options: dict[str, Any]) -> str:
+        """Firma registrada y línea de aceptación del cliente."""
+        if self.variant_code == "order" and not self._enabled("signature"):
+            return ""
+        label = esc(self._label("signature", "Aceptación del cliente"))
+        show_line = bool(options.get("show_acceptance"))
+        signed = """
+<div class="atlas-signed" t-if="o.signature and env.context.get('sale_include_signature')">
+  <div class="atlas-signed-label"><strong>Firma registrada</strong></div>
+  <img t-att-src="image_data_uri(o.signature)" class="atlas-signature-image"/>
+  <div t-if="o.signed_by" class="atlas-signed-by"><span t-field="o.signed_by"/></div>
+</div>
+"""
+        line = ""
+        if show_line:
+            line = f"""
+<table class="atlas-signatures">
+  <tr>
+    <td style="width: 48%;">
+      <div class="atlas-signature-line"></div>
+      <div class="atlas-signature-caption">{label}</div>
+    </td>
+    <td style="width: 4%;"></td>
+    <td style="width: 48%;">
+      <div class="atlas-signature-line"></div>
+      <div class="atlas-signature-caption">Asesor comercial</div>
+    </td>
+  </tr>
+</table>
+"""
+        return signed + line
+
+
+class PurchaseOrderProfile(ReportProfile):
+    """Solicitudes de cotizacion (RFQ) y ordenes de compra."""
+
+    code = "purchase.order"
+    name = "Solicitudes de cotización y órdenes de compra"
+    area = "Compras"
+    model = "purchase.order"
+    source_report_names = ("purchase.report_purchaseorder",)
+    variants = (
+        {
+            "code": "rfq",
+            "label": "Solicitud de cotización (RFQ)",
+            "title": "Solicitud de cotización",
+        },
+        {"code": "po", "label": "Orden de compra", "title": "Orden de compra"},
+    )
+    labels = {
+        "partner": ("Proveedor", "Proveedor"),
+        "shipping": ("Dirección de entrega", "Entregar en"),
+        "date": ("Fecha", "Fecha"),
+        "expected": ("Entrega esperada", "Entrega esperada"),
+        "reference": ("Referencia del proveedor", "Su referencia"),
+        "buyer": ("Comprador", "Comprador"),
+        "description": ("Descripción", "Descripción"),
+        "quantity": ("Cantidad", "Cantidad"),
+        "unit_price": ("Precio unitario", "Precio unitario"),
+        "discount": ("Descuento", "Desc. %"),
+        "taxes": ("Impuestos", "Impuestos"),
+        "amount": ("Importe", "Importe"),
+        "total": ("Total", "Total"),
+        "terms": ("Condiciones", "Condiciones"),
+        "draft": ("Estado borrador", "BORRADOR"),
+        "cancelled": ("Estado cancelado", "CANCELADO"),
+    }
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título, número y estado."},
+        {"key": "parties", "label": "Proveedor", "help": "Datos del proveedor y entrega."},
+        {
+            "key": "meta",
+            "label": "Datos de compra",
+            "help": "Fecha, entrega, referencia y comprador.",
+        },
+        {
+            "key": "lines",
+            "label": "Detalle de líneas",
+            "help": "Productos, cantidades, precios e impuestos.",
+            "options": LINE_OPTIONS,
+        },
+        {"key": "totals", "label": "Totales", "help": "Subtotales, impuestos y total."},
+        {"key": "terms", "label": "Condiciones", "help": "Notas y término de pago."},
+    )
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """RFQ para borrador/enviada/aprobación pendiente; OC para el resto."""
+        if source_report_name != "purchase.report_purchaseorder":
+            return False
+        expected = "rfq" if doc.state in ("draft", "sent", "to approve") else "po"
+        return variant_code == expected
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Coincidencia de variante para vista previa y prueba de publicación."""
+        is_rfq = doc.state in ("draft", "sent", "to approve")
+        return (variant_code == "rfq") == is_rfq
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Busca órdenes de compra que correspondan a la variante."""
+        domain: list[Any] = [("company_id", "=", company.id)]
+        if variant_code == "rfq":
+            domain.append(("state", "in", ["draft", "sent", "to approve"]))
+        else:
+            domain.append(("state", "not in", ["draft", "sent", "to approve"]))
+        return env["purchase.order"].sudo().search(domain, order="id desc", limit=limit)
+
+    def render_section(self, key: str, options: dict[str, Any]) -> str:
+        """Genera cada sección del formato de compras."""
+        if key == "header":
+            return self._header_xml()
+        if key == "parties":
+            return self._parties_xml(
+                primary_label=self._label("partner", "Proveedor"),
+                secondary_label=self._label("shipping", "Entregar en"),
+                secondary_expr="o.dest_address_id",
+                secondary_condition="o.dest_address_id",
+            )
+        if key == "meta":
+            cells = [
+                (self._label("date", "Fecha"), self._date_value("o.date_order")),
+                (
+                    self._label("expected", "Entrega esperada"),
+                    self._date_value("o.date_planned"),
+                ),
+                (
+                    self._label("reference", "Su referencia"),
+                    self._text_value("o.partner_ref"),
+                ),
+                (self._label("buyer", "Comprador"), self._text_value("o.user_id.name")),
+            ]
+            return self._meta_xml(cells)
+        if key == "lines":
+            return self._lines_xml(options)
+        if key == "totals":
+            return self._totals_xml(global_discount_condition="True")
+        if key == "terms":
+            return self._terms_xml()
+        return super().render_section(key, options)
+
+    def _lines_xml(self, options: dict[str, Any]) -> str:
+        """Tabla de líneas de la orden de compra."""
+        show_sku = bool(options.get("show_sku"))
+        show_discount = bool(options.get("show_discount"))
+        show_taxes = bool(options.get("show_taxes"))
+        description = esc(self._label("description", "Descripción"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        unit_price = esc(self._label("unit_price", "Precio unitario"))
+        discount = esc(self._label("discount", "Desc. %"))
+        taxes = esc(self._label("taxes", "Impuestos"))
+        amount = esc(self._label("amount", "Importe"))
+        empty = esc(self._label("no_lines", "Sin líneas para mostrar."))
+        sku_xml = ""
+        if show_sku:
+            sku_xml = (
+                '<span t-if="line.product_id and line.product_id.default_code" '
+                'class="atlas-sku">[<t t-out="line.product_id.default_code"/>]</span> '
+            )
+        return f"""
+<t t-set="atlas_lines"
+   t-value="o.order_line.filtered(lambda l: l.display_type or l.product_qty != 0)"/>
+<t t-set="atlas_product_lines"
+   t-value="atlas_lines.filtered(lambda l: not l.display_type)"/>
+<t t-set="atlas_show_discount"
+   t-value="{str(show_discount).lower()} and any(l.discount for l in atlas_product_lines)"/>
+<t t-set="atlas_show_taxes"
+   t-value="{str(show_taxes).lower()} and any(l.tax_ids for l in atlas_product_lines)"/>
+<t t-set="atlas_colspan"
+   t-value="3 + (1 if atlas_show_discount else 0) + (1 if atlas_show_taxes else 0)"/>
+<table class="table atlas-lines">
+  <thead>
+    <tr>
+      <th class="text-start">{description}</th>
+      <th class="text-end">{quantity}</th>
+      <th class="text-end">{unit_price}</th>
+      <th t-if="atlas_show_discount" class="text-end">{discount}</th>
+      <th t-if="atlas_show_taxes" class="text-end">{taxes}</th>
+      <th class="text-end">{amount}</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr t-if="not atlas_lines">
+      <td t-att-colspan="atlas_colspan" class="text-center atlas-empty">{empty}</td>
+    </tr>
+    <t t-foreach="atlas_lines" t-as="line">
+      <tr t-if="line.display_type in ('line_section', 'line_subsection')"
+          class="atlas-line-section">
+        <td t-att-colspan="atlas_colspan">
+          <span t-field="line.name" t-options='{{"widget": "text"}}'/>
+        </td>
+      </tr>
+      <tr t-elif="line.display_type == 'line_note'" class="atlas-line-note">
+        <td t-att-colspan="atlas_colspan">
+          <span t-field="line.name" t-options='{{"widget": "text"}}'/>
+        </td>
+      </tr>
+      <tr t-else="" class="atlas-line">
+        <td class="atlas-line-desc">{sku_xml}<span t-field="line.name"
+            t-options='{{"widget": "text"}}'/></td>
+        <td class="text-end text-nowrap">
+          <span t-field="line.product_qty"/>
+          <span t-field="line.product_uom_id" groups="uom.group_uom"/>
+        </td>
+        <td class="text-end text-nowrap"><span t-field="line.price_unit"/></td>
+        <td t-if="atlas_show_discount" class="text-end text-nowrap">
+          <span t-field="line.discount"/>%
+        </td>
+        <td t-if="atlas_show_taxes" class="text-end">
+          <span t-out="', '.join([(t.tax_label or t.name) for t in line.tax_ids])"/>
+        </td>
+        <td class="text-end text-nowrap">
+          <span t-field="line.price_subtotal"
+                t-options='{{"widget": "monetary", "display_currency": o.currency_id}}'/>
+        </td>
+      </tr>
+    </t>
+  </tbody>
+</table>
+"""
+
+    def _terms_xml(self) -> str:
+        """Notas, término de pago y posición fiscal de la compra."""
+        title = esc(self._label("terms", "Condiciones"))
+        return f"""
+<div class="atlas-notes">
+  <div class="atlas-section-title">{title}</div>
+  <div t-if="not is_html_empty(o.note)" class="atlas-note">
+    <span t-field="o.note"/>
+  </div>
+  <div t-if="o.payment_term_id" class="atlas-note">
+    <strong>Término de pago:</strong> <span t-field="o.payment_term_id"/>
+  </div>
+  <div t-if="o.payment_term_id and not is_html_empty(o.payment_term_id.note)"
+       class="atlas-note">
+    <span t-field="o.payment_term_id.note"/>
+  </div>
+  <div t-if="o.fiscal_position_id and not is_html_empty(o.fiscal_position_id.note)"
+       class="atlas-note">
+    <span t-field="o.fiscal_position_id.note"/>
+  </div>
+</div>
+"""
+
+
+class PurchaseQuotationProfile(ReportProfile):
+    """Formato corto de solicitud de cotizacion de compras."""
+
+    code = "purchase.quotation"
+    name = "Solicitud de cotización corta (Compras)"
+    area = "Compras"
+    model = "purchase.order"
+    source_report_names = ("purchase.report_purchasequotation",)
+    variants = (
+        {
+            "code": "short",
+            "label": "RFQ corto (sin precios)",
+            "title": "Solicitud de cotización",
+        },
+    )
+    labels = {
+        "partner": ("Proveedor", "Proveedor"),
+        "shipping": ("Dirección de entrega", "Entregar en"),
+        "date": ("Fecha", "Fecha"),
+        "expected": ("Entrega esperada", "Entrega esperada"),
+        "reference": ("Referencia del proveedor", "Su referencia"),
+        "buyer": ("Comprador", "Comprador"),
+        "description": ("Descripción", "Descripción"),
+        "quantity": ("Cantidad", "Cantidad"),
+        "draft": ("Estado borrador", "BORRADOR"),
+        "cancelled": ("Estado cancelado", "CANCELADO"),
+    }
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título, número y estado."},
+        {"key": "parties", "label": "Proveedor", "help": "Datos del proveedor y entrega."},
+        {
+            "key": "meta",
+            "label": "Datos de compra",
+            "help": "Fecha, entrega, referencia y comprador.",
+        },
+        {
+            "key": "lines",
+            "label": "Detalle de líneas",
+            "help": "Descripción, fecha esperada y cantidad (sin precios).",
+            "options": (
+                {
+                    "key": "show_sku",
+                    "label": "Mostrar código de producto",
+                    "type": "bool",
+                    "default": True,
+                },
+            ),
+        },
+    )
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """El formato corto aplica a cualquier RFQ de la acción corta."""
+        return source_report_name == "purchase.report_purchasequotation" and variant_code == "short"
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """La variante corta admite solicitudes en borrador, enviadas o por aprobar."""
+        return variant_code == "short" and doc.state in ("draft", "sent", "to approve")
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Busca solicitudes de cotización de la compañía."""
+        return (
+            env["purchase.order"]
+            .sudo()
+            .search(
+                [
+                    ("company_id", "=", company.id),
+                    ("state", "in", ["draft", "sent", "to approve"]),
+                ],
+                order="id desc",
+                limit=limit,
+            )
+        )
+
+    def render_section(self, key: str, options: dict[str, Any]) -> str:
+        """Genera las secciones del formato corto de RFQ."""
+        if key == "header":
+            return self._header_xml()
+        if key == "parties":
+            return self._parties_xml(
+                primary_label=self._label("partner", "Proveedor"),
+                secondary_label=self._label("shipping", "Entregar en"),
+                secondary_expr="o.dest_address_id",
+                secondary_condition="o.dest_address_id",
+            )
+        if key == "meta":
+            cells = [
+                (self._label("date", "Fecha"), self._date_value("o.date_order")),
+                (
+                    self._label("expected", "Entrega esperada"),
+                    self._date_value("o.date_planned"),
+                ),
+                (
+                    self._label("reference", "Su referencia"),
+                    self._text_value("o.partner_ref"),
+                ),
+                (self._label("buyer", "Comprador"), self._text_value("o.user_id.name")),
+            ]
+            return self._meta_xml(cells)
+        if key == "lines":
+            return self._lines_xml(options)
+        return super().render_section(key, options)
+
+    def _lines_xml(self, options: dict[str, Any]) -> str:
+        """Tabla corta: descripción, fecha esperada y cantidad."""
+        show_sku = bool(options.get("show_sku"))
+        description = esc(self._label("description", "Descripción"))
+        expected = esc(self._label("expected", "Entrega esperada"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        empty = esc(self._label("no_lines", "Sin líneas para mostrar."))
+        sku_xml = ""
+        if show_sku:
+            sku_xml = (
+                '<span t-if="line.product_id and line.product_id.default_code" '
+                'class="atlas-sku">[<t t-out="line.product_id.default_code"/>]</span> '
+            )
+        return f"""
+<t t-set="atlas_lines"
+   t-value="o.order_line.filtered(lambda l: l.display_type or l.product_qty != 0)"/>
+<table class="table atlas-lines atlas-lines-short">
+  <thead>
+    <tr>
+      <th class="text-start">{description}</th>
+      <th class="text-center">{expected}</th>
+      <th class="text-end">{quantity}</th>
+    </tr>
+  </thead>
+  <tbody>
+    <tr t-if="not atlas_lines">
+      <td colspan="3" class="text-center atlas-empty">{empty}</td>
+    </tr>
+    <t t-foreach="atlas_lines" t-as="line">
+      <tr t-if="line.display_type in ('line_section', 'line_subsection')"
+          class="atlas-line-section">
+        <td colspan="3"><span t-field="line.name" t-options='{{"widget": "text"}}'/></td>
+      </tr>
+      <tr t-elif="line.display_type == 'line_note'" class="atlas-line-note">
+        <td colspan="3"><span t-field="line.name" t-options='{{"widget": "text"}}'/></td>
+      </tr>
+      <tr t-else="" class="atlas-line">
+        <td class="atlas-line-desc">{sku_xml}<span t-field="line.name"
+            t-options='{{"widget": "text"}}'/></td>
+        <td class="text-center"><span t-if="line.date_planned" t-field="line.date_planned"
+            t-options='{{"widget": "date"}}'/><span t-else="" class="atlas-empty">—</span></td>
+        <td class="text-end text-nowrap">
+          <span t-field="line.product_qty"/>
+          <span t-field="line.product_uom_id" groups="uom.group_uom"/>
+        </td>
+      </tr>
+    </t>
+  </tbody>
+</table>
+"""
+
+
+PROFILE_CLASSES: tuple[type[ReportProfile], ...] = (
+    AccountInvoiceProfile,
+    SaleOrderProfile,
+    PurchaseOrderProfile,
+    PurchaseQuotationProfile,
+)
+
+PROFILES: dict[str, type[ReportProfile]] = {}
+
+
+def register_profile(profile_class: type[ReportProfile]) -> None:
+    """Registra la clase de un perfil; los addons puente lo llaman al importarse."""
+    code = profile_class.code
+    if not code:
+        raise ValueError("El perfil debe declarar un código.")
+    existing = PROFILES.get(code)
+    if existing is not None and existing is not profile_class:
+        raise ValueError(f"El perfil {code!r} ya está registrado.")
+    PROFILES[code] = profile_class
+
+
+def _prototype(profile_class: type[ReportProfile]) -> ReportProfile:
+    """Crea una instancia de metadatos sin variante ni especificación activas."""
+    return object.__new__(profile_class)
+
+
+def get_profile(profile_code: str) -> ReportProfile:
+    """Devuelve el prototipo de un perfil registrado o falla."""
+    profile_class = PROFILES.get(profile_code)
+    if profile_class is None:
+        raise UserError(f"El tipo de formato {profile_code!r} no está disponible.")
+    return _prototype(profile_class)
+
+
+def bind_profile(profile_code: str, variant_code: str, spec: dict[str, Any]) -> ReportProfile:
+    """Crea una instancia de perfil lista para compilar o renderizar."""
+    profile_class = PROFILES.get(profile_code)
+    if profile_class is None:
+        raise UserError(f"El tipo de formato {profile_code!r} no está disponible.")
+    return profile_class(variant_code, spec)
+
+
+def available_profiles(env: Any) -> list[ReportProfile]:
+    """Perfiles cuyo módulo de origen está instalado."""
+    return [
+        _prototype(profile_class)
+        for profile_class in PROFILES.values()
+        if _prototype(profile_class).is_available(env)
+    ]
+
+
+def profile_for_source(report_name: str) -> ReportProfile | None:
+    """Perfil certificado que atiende una plantilla QWeb de Odoo."""
+    for profile_class in PROFILES.values():
+        if report_name in profile_class.source_report_names:
+            return _prototype(profile_class)
+    return None
+
+
+def all_profiles() -> list[ReportProfile]:
+    """Todos los perfiles registrados, incluidos los de addons puente."""
+    return [_prototype(profile_class) for profile_class in PROFILES.values()]
+
+
+for _profile_class in PROFILE_CLASSES:
+    register_profile(_profile_class)

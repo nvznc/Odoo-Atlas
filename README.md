@@ -27,6 +27,14 @@ Repositorio del proyecto Odoo Atlas.
   soltar y gestión de botones de cabecera. Ver el
   [README del addon](addons/atlas_odoo_studio/README.md) y la sección 15 de
   [CAMBIOS.md](CAMBIOS.md#15-addon-atlas-odoo-studio--previsualización-real-arrastrar-y-soltar-y-smart-buttons-2026-11-07).
+- `atlas_report_studio`: editor visual y seguro de formatos documentales para
+  Odoo 19 Community (facturas, notas de crédito, presupuestos, órdenes de venta,
+  RFQ y órdenes de compra), con vista previa, versionado, publicación, rollback
+  y auditoría. Ver el [README del addon](addons/atlas_report_studio/README.md) y
+  la sección 24 de [CAMBIOS.md](CAMBIOS.md#24-addon-atlas-formatos-editor-de-formatos-documentales-2026-12-25).
+- `atlas_report_studio_pos`: puente de Atlas Formatos con el Punto de Venta para
+  el ticket POS no fiscal, con entrega del layout al POS y respaldo offline. Ver
+  el [README del addon](addons/atlas_report_studio_pos/README.md).
 - `product_custom_margin`: margen financiero del producto y cálculo por línea
   de compras/facturas (costo unitario, % de ganancia, precio de venta, IVA y
   precio final, todos editables); actualiza costo en Inventario, precio de venta

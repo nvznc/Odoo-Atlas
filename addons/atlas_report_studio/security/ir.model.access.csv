@@ -1,0 +1,4 @@
+id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_atlas_report_template_designer,atlas.report.template.designer,model_atlas_report_template,group_report_designer,1,1,1,1
+access_atlas_report_version_designer,atlas.report.version.designer,model_atlas_report_version,group_report_designer,1,0,0,0
+access_atlas_report_audit_log_designer,atlas.report.audit.log.designer,model_atlas_report_audit_log,group_report_designer,1,0,0,0

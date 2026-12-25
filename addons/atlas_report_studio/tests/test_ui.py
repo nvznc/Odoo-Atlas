@@ -1,0 +1,179 @@
+"""Prueba de humo del editor OWL en un navegador real (fuera del CI estándar)."""
+
+from __future__ import annotations
+
+from odoo.tests import HttpCase, tagged
+from odoo.tests.common import new_test_user
+
+from ..services.profiles import get_profile
+
+EDITOR_URL = "/odoo/action-atlas_report_studio.action_atlas_report_editor"
+
+JS_HELPERS = """
+    const fail = (message) => {
+        throw new Error(`[ATLAS_REPORT_UI] ${message}`);
+    };
+    const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+    const waitFor = async (predicate, message, timeout = 60000) => {
+        const deadline = Date.now() + timeout;
+        while (Date.now() < deadline) {
+            const value = predicate();
+            if (value) {
+                return value;
+            }
+            await sleep(150);
+        }
+        return fail(message);
+    };
+"""
+
+
+@tagged("post_install", "-at_install", "atlas_report_ui")
+class TestAtlasReportUI(HttpCase):
+    """Carga el editor, valida la vista previa real y publica desde el navegador."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.designer = new_test_user(
+            cls.env,
+            login="atlas_report_ui",
+            password="atlas_report_ui",
+            groups=(
+                "base.group_user,atlas_report_studio.group_report_designer,"
+                "sales_team.group_sale_manager"
+            ),
+            company_id=cls.env.company.id,
+            company_ids=[(6, 0, [cls.env.company.id])],
+        )
+        partner = cls.env["res.partner"].sudo().create({"name": "Cliente UI Atlas"})
+        product = (
+            cls.env["product.product"]
+            .sudo()
+            .create(
+                {
+                    "name": "Servicio UI Atlas",
+                    "type": "service",
+                    "list_price": 50.0,
+                    "sale_ok": True,
+                }
+            )
+        )
+        cls.order = (
+            cls.env["sale.order"]
+            .sudo()
+            .create(
+                {
+                    "partner_id": partner.id,
+                    "order_line": [
+                        (
+                            0,
+                            0,
+                            {
+                                "product_id": product.id,
+                                "name": "Servicio UI Atlas",
+                                "product_uom_qty": 1.0,
+                                "price_unit": 50.0,
+                            },
+                        )
+                    ],
+                }
+            )
+        )
+        spec = get_profile("sale.order").default_spec("quotation")
+        spec["title"] = "UI PRESUPUESTO ATLAS"
+        cls.template = (
+            cls.env["atlas.report.template"]
+            .sudo()
+            .create(
+                {
+                    "name": "Presupuesto UI",
+                    "profile": "sale.order",
+                    "variant": "quotation",
+                    "company_id": cls.env.company.id,
+                    "priority": 10,
+                    "spec": spec,
+                }
+            )
+        )
+
+    def test_editor_loads_preview_and_publishes(self):
+        """El editor renderiza OWL, muestra la vista previa y publica la versión 1."""
+        code = f"""
+            (async () => {{
+                {JS_HELPERS}
+                try {{
+                    const root = await waitFor(() => {{
+                        const alert = document.querySelector(".o_atlas_rs_alert");
+                        if (alert) {{
+                            throw new Error(alert.textContent.trim());
+                        }}
+                        const editor = document.querySelector(".o_atlas_report_studio");
+                        if (!editor) {{
+                            return null;
+                        }}
+                        const item = editor.querySelector(".o_atlas_rs_template_item");
+                        const frame = editor.querySelector(".o_atlas_rs_iframe");
+                        return item && frame ? editor : null;
+                    }}, "el editor no cargó la plantilla y la vista previa");
+
+                    const iframe = root.querySelector(".o_atlas_rs_iframe");
+                    await waitFor(() => {{
+                        const doc = iframe.contentDocument;
+                        return (
+                            doc &&
+                            doc.body &&
+                            doc.body.textContent.includes("UI PRESUPUESTO ATLAS")
+                        );
+                    }}, "la vista previa no mostró el título del formato");
+
+                    const tabs = [...root.querySelectorAll(".o_atlas_rs_tab")];
+                    const sectionsTab = tabs.find((tab) => tab.textContent.trim() === "Secciones");
+                    if (!sectionsTab) {{
+                        fail("no se encontró la pestaña Secciones");
+                    }}
+                    sectionsTab.click();
+                    await waitFor(
+                        () => root.querySelectorAll(".o_atlas_rs_section_card").length > 0,
+                        "no se mostraron las secciones"
+                    );
+
+                    const textsTab = tabs.find((tab) => tab.textContent.trim() === "Textos");
+                    if (!textsTab) {{
+                        fail("no se encontró la pestaña Textos");
+                    }}
+                    textsTab.click();
+                    await waitFor(
+                        () => root.querySelectorAll(".o_atlas_rs_label_row").length > 0,
+                        "no se mostraron las etiquetas"
+                    );
+
+                    const actionButtons = root.querySelectorAll(
+                        ".o_atlas_rs_topbar_actions button"
+                    );
+                    const publishButton = [...actionButtons].find((button) =>
+                        button.textContent.includes("Publicar")
+                    );
+                    if (!publishButton || publishButton.disabled) {{
+                        fail("el botón Publicar no está disponible");
+                    }}
+                    publishButton.click();
+                    await waitFor(() => {{
+                        const badges = root.querySelector(".o_atlas_rs_topbar_badges");
+                        return badges && badges.textContent.includes("Publicado v1");
+                    }}, "el formato no se publicó en el editor");
+                    console.log("[ATLAS_REPORT_UI] OK");
+                }} catch (error) {{
+                    console.error(error.message || String(error));
+                }}
+            }})();
+        """
+        self.browser_js(
+            EDITOR_URL,
+            code,
+            login=self.designer.login,
+            timeout=180,
+            success_signal="[ATLAS_REPORT_UI] OK",
+        )
+        self.assertEqual(self.template.state, "published")
+        self.assertEqual(self.template.version, 1)

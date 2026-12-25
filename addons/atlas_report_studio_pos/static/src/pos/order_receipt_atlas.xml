@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+    <t t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('pos-receipt')]" position="attributes">
+            <attribute name="t-att-style">this.atlasReceiptLayout and ('border-top: 6px solid ' + this.atlasReceiptLayout.accent_color + ';') or ''</attribute>
+        </xpath>
+        <xpath expr="//ReceiptHeader" position="before">
+            <div t-if="this.atlasReceiptLayout and this.atlasReceiptLayout.header_enabled"
+                 class="atlas-pos-header text-center pb-1">
+                <div t-if="this.atlasReceiptLayout.title_text"
+                     class="atlas-pos-title fw-bolder"
+                     t-out="this.atlasReceiptLayout.title_text"/>
+                <div t-if="this.atlasReceiptLayout.subtitle_text"
+                     class="atlas-pos-subtitle"
+                     t-out="this.atlasReceiptLayout.subtitle_text"/>
+            </div>
+        </xpath>
+        <xpath expr="//div[hasclass('after-footer')]" position="after">
+            <div t-if="this.atlasReceiptLayout and this.atlasReceiptLayout.footer_enabled"
+                 class="atlas-pos-footer text-center pt-3"
+                 style="white-space: pre-line;"
+                 t-out="this.atlasReceiptLayout.footer_text"/>
+        </xpath>
+        <xpath expr="//div[hasclass('footer-powered-by')]" position="attributes">
+            <attribute name="t-if">not (this.atlasReceiptLayout and not this.atlasReceiptLayout.show_powered_by)</attribute>
+        </xpath>
+    </t>
+</templates>

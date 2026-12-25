@@ -55,8 +55,8 @@ jobs:
             -v "${ADDONS_PATH}:/mnt/extra-addons" \
             odoo:19.0 \
             odoo -d odoo_test \
-              -i currency_rate_bcv,pos_bcv_multi_currency,pos_kitchen_direct_print,atlas_odoo_studio,product_custom_margin \
+              -i currency_rate_bcv,pos_bcv_multi_currency,pos_kitchen_direct_print,atlas_odoo_studio,product_custom_margin,sale_management,purchase_stock,atlas_report_studio,atlas_report_studio_pos \
               --test-enable \
-              --test-tags=/currency_rate_bcv,/pos_bcv_multi_currency,/pos_kitchen_direct_print,/atlas_odoo_studio,/product_custom_margin,-atlas_studio_ui \
+              --test-tags=/currency_rate_bcv,/pos_bcv_multi_currency,/pos_kitchen_direct_print,/atlas_odoo_studio,/product_custom_margin,/atlas_report_studio,/atlas_report_studio_pos,-atlas_studio_ui,-atlas_report_ui \
               --log-level=test \
               --stop-after-init

@@ -1,0 +1,460 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates xml:space="preserve">
+    <t t-name="atlas_report_studio.ReportEditor">
+        <div class="o_atlas_report_studio">
+            <header class="o_atlas_rs_topbar">
+                <div class="o_atlas_rs_brand">
+                    <i class="fa fa-file-text-o"/>
+                    <span>Atlas Formatos</span>
+                </div>
+                <div class="o_atlas_rs_topbar_title" t-if="state.template">
+                    <div class="o_atlas_rs_topbar_name" t-out="state.template.name"/>
+                    <div class="o_atlas_rs_topbar_meta">
+                        <span t-out="state.template.profile_label"/>
+                        <span>·</span>
+                        <span t-out="state.template.variant_label"/>
+                    </div>
+                </div>
+                <div class="o_atlas_rs_topbar_badges" t-if="state.template">
+                    <span t-att-class="state.template.state === 'published' ? 'o_atlas_rs_badge o_atlas_rs_badge_ok' : 'o_atlas_rs_badge o_atlas_rs_badge_info'"
+                          t-out="state.template.state_label"/>
+                    <span t-if="dirty" class="o_atlas_rs_badge o_atlas_rs_badge_warn">
+                        Cambios sin guardar
+                    </span>
+                    <span t-if="state.template.has_unpublished_changes and !dirty"
+                          class="o_atlas_rs_badge o_atlas_rs_badge_warn">
+                        Cambios sin publicar
+                    </span>
+                </div>
+                <div class="o_atlas_rs_topbar_actions">
+                    <span t-if="state.busy" class="o_atlas_rs_busy">
+                        <i class="fa fa-circle-o-notch fa-spin"/> Procesando…
+                    </span>
+                    <button type="button" class="o_atlas_rs_btn" t-if="state.template"
+                            t-att-disabled="state.busy" t-on-click="() => this.refreshPreview(true)">
+                        <i class="fa fa-refresh"/> Vista previa
+                    </button>
+                    <button type="button" class="o_atlas_rs_btn" t-if="state.template"
+                            t-att-disabled="state.busy or !dirty"
+                            t-on-click="() => this.save(false, true)">
+                        <i class="fa fa-save"/> Guardar
+                    </button>
+                    <button type="button" class="o_atlas_rs_btn" t-if="state.template and !state.template.client_side"
+                            t-att-disabled="state.busy or !canOpenPdf" t-on-click="openPdf">
+                        <i class="fa fa-file-pdf-o"/> PDF
+                    </button>
+                    <button type="button" class="o_atlas_rs_btn o_atlas_rs_btn_primary"
+                            t-if="state.template" t-att-disabled="state.busy or !canPublish"
+                            t-on-click="publish">
+                        <i class="fa fa-cloud-upload"/> <t t-out="publishLabel"/>
+                    </button>
+                    <button type="button" class="o_atlas_rs_btn" t-if="state.template"
+                            t-att-disabled="state.busy" t-on-click="openHistory" title="Historial de versiones">
+                        <i class="fa fa-history"/>
+                    </button>
+                    <button type="button" class="o_atlas_rs_btn" t-if="state.template"
+                            t-att-disabled="state.busy or dirty" t-on-click="duplicateTemplate"
+                            title="Duplicar formato">
+                        <i class="fa fa-copy"/>
+                    </button>
+                </div>
+            </header>
+
+            <div class="o_atlas_rs_alert" t-if="state.error">
+                <i class="fa fa-exclamation-triangle"/>
+                <span t-out="state.error"/>
+                <button type="button" class="o_atlas_rs_icon_btn" t-on-click="clearError" title="Cerrar">
+                    <i class="fa fa-times"/>
+                </button>
+            </div>
+
+            <div class="o_atlas_rs_loading" t-if="state.loading">
+                <i class="fa fa-circle-o-notch fa-spin"/>
+                <span>Cargando editor de formatos…</span>
+            </div>
+
+            <div class="o_atlas_rs_workspace" t-else="">
+                <aside class="o_atlas_rs_sidebar">
+                    <div class="o_atlas_rs_panel_header">
+                        <span>Formatos</span>
+                        <button type="button" class="o_atlas_rs_btn o_atlas_rs_btn_small"
+                                t-att-disabled="state.busy" t-on-click="openNewForm">
+                            <i class="fa fa-plus"/> Nuevo
+                        </button>
+                    </div>
+
+                    <div class="o_atlas_rs_new_form" t-if="state.showNew">
+                        <label>Área / tipo de formato</label>
+                        <select class="o_input" t-on-change="onNewProfileChange">
+                            <option t-foreach="state.profiles" t-as="profile" t-key="profile.code"
+                                    t-att-value="profile.code"
+                                    t-att-selected="profile.code === state.newProfile">
+                                <t t-out="profile.area"/> · <t t-out="profile.name"/>
+                            </option>
+                        </select>
+                        <label>Variante</label>
+                        <select class="o_input" t-model="state.newVariant">
+                            <option t-foreach="newVariants" t-as="variant" t-key="variant.code"
+                                    t-att-value="variant.code">
+                                <t t-out="variant.label"/>
+                            </option>
+                        </select>
+                        <label>Nombre interno (opcional)</label>
+                        <input class="o_input" type="text" t-model="state.newName"
+                               placeholder="Se genera con la variante"/>
+                        <div class="o_atlas_rs_new_actions">
+                            <button type="button" class="o_atlas_rs_btn o_atlas_rs_btn_primary"
+                                    t-att-disabled="state.busy or !state.newProfile or !state.newVariant"
+                                    t-on-click="createTemplate">
+                                Crear borrador
+                            </button>
+                            <button type="button" class="o_atlas_rs_btn" t-on-click="closeNewForm">
+                                Cancelar
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="o_atlas_rs_template_list">
+                        <div t-if="!state.templates.length" class="o_atlas_rs_empty_small">
+                            No hay formatos en esta compañía. Cree el primero con «Nuevo».
+                        </div>
+                        <button type="button" t-foreach="state.templates" t-as="item" t-key="item.id"
+                                t-att-class="item.id === state.selectedId ? 'o_atlas_rs_template_item o_atlas_rs_template_item_active' : 'o_atlas_rs_template_item'"
+                                t-on-click="() => this.selectTemplate(item.id)">
+                            <span class="o_atlas_rs_template_name" t-out="item.name"/>
+                            <span class="o_atlas_rs_template_meta">
+                                <t t-out="item.variant_label"/>
+                                <t t-if="item.state === 'published' and item.version"> · v<t t-out="item.version"/></t>
+                            </span>
+                            <span class="o_atlas_rs_template_flags">
+                                <span class="o_atlas_rs_dot o_atlas_rs_dot_draft"
+                                      t-if="item.state === 'draft'">Borrador</span>
+                                <span class="o_atlas_rs_dot o_atlas_rs_dot_warn"
+                                      t-if="item.has_unpublished_changes">Sin publicar</span>
+                                <span class="o_atlas_rs_dot o_atlas_rs_dot_ok"
+                                      t-if="item.state === 'published' and !item.has_unpublished_changes">Publicado</span>
+                            </span>
+                        </button>
+                    </div>
+                </aside>
+
+                <main class="o_atlas_rs_main">
+                    <div t-if="!state.template" class="o_atlas_rs_empty_main">
+                        <i class="fa fa-file-text-o"/>
+                        <h3>Editor de formatos</h3>
+                        <p>
+                            Seleccione un formato existente o cree uno nuevo para diseñar
+                            la presentación de sus documentos.
+                        </p>
+                    </div>
+                    <t t-else="">
+                        <div class="o_atlas_rs_preview_toolbar">
+                            <t t-if="!state.template.client_side">
+                                <label for="atlas_report_record">Documento de prueba</label>
+                                <select id="atlas_report_record" class="o_input o_atlas_rs_record_select"
+                                        t-if="state.template.records.length"
+                                        t-on-change="(ev) => this.onRecordChange(ev)">
+                                    <option t-foreach="state.template.records" t-as="record" t-key="record.id"
+                                            t-att-value="record.id"
+                                            t-att-selected="record.id === state.recordId">
+                                        <t t-out="record.name"/>
+                                    </option>
+                                </select>
+                                <span t-if="!state.template.records.length" class="o_atlas_rs_no_records">
+                                    No hay registros de esta variante. Cree uno para previsualizar y publicar.
+                                </span>
+                            </t>
+                            <t t-else="">
+                                <span class="o_atlas_rs_preview_hint">
+                                    Ticket POS no fiscal · vista previa con datos de ejemplo
+                                </span>
+                            </t>
+                            <span class="o_atlas_rs_preview_hint o_atlas_rs_preview_hint_right">
+                                La vista previa usa el borrador guardado
+                            </span>
+                        </div>
+                        <div class="o_atlas_rs_preview_wrap">
+                            <t t-if="state.template.client_side">
+                                <iframe class="o_atlas_rs_iframe o_atlas_rs_pos_iframe"
+                                        title="Vista previa del ticket POS"
+                                        t-att-srcdoc="state.posPreviewHtml"/>
+                            </t>
+                            <t t-elif="state.recordId">
+                                <iframe class="o_atlas_rs_iframe" title="Vista previa del documento"
+                                        t-att-src="previewUrl" t-on-load="onPreviewLoad"/>
+                            </t>
+                            <div t-else="" class="o_atlas_rs_preview_empty">
+                                <i class="fa fa-file-o"/>
+                                <p>No hay un documento seleccionado para la vista previa.</p>
+                            </div>
+                            <div class="o_atlas_rs_preview_loading" t-if="state.previewLoading">
+                                <i class="fa fa-circle-o-notch fa-spin"/>
+                                <span>Generando vista previa…</span>
+                            </div>
+                            <div class="o_atlas_rs_preview_error" t-if="state.previewError">
+                                <i class="fa fa-exclamation-triangle"/>
+                                <span t-out="state.previewError"/>
+                            </div>
+                        </div>
+                    </t>
+                </main>
+
+                <aside class="o_atlas_rs_props" t-if="state.template">
+                    <div class="o_atlas_rs_tabs">
+                        <button type="button" t-att-class="state.activeTab === 'design' ? 'o_atlas_rs_tab o_atlas_rs_tab_active' : 'o_atlas_rs_tab'"
+                                t-on-click="() => this.selectTab('design')">Diseño</button>
+                        <button type="button" t-att-class="state.activeTab === 'sections' ? 'o_atlas_rs_tab o_atlas_rs_tab_active' : 'o_atlas_rs_tab'"
+                                t-on-click="() => this.selectTab('sections')">Secciones</button>
+                        <button type="button" t-att-class="state.activeTab === 'texts' ? 'o_atlas_rs_tab o_atlas_rs_tab_active' : 'o_atlas_rs_tab'"
+                                t-on-click="() => this.selectTab('texts')">Textos</button>
+                        <button type="button" t-att-class="state.activeTab === 'catalog' ? 'o_atlas_rs_tab o_atlas_rs_tab_active' : 'o_atlas_rs_tab'"
+                                t-on-click="() => this.selectTab('catalog')">Catálogo</button>
+                    </div>
+
+                    <div class="o_atlas_rs_props_body">
+                        <t t-if="state.activeTab === 'design'">
+                            <div class="o_atlas_rs_group">
+                                <div class="o_atlas_rs_group_title">Ajustes generales</div>
+                                <label class="o_atlas_rs_field">
+                                    <span>Nombre interno</span>
+                                    <input class="o_input" type="text" t-att-value="state.settings.name"
+                                           t-on-input="(ev) => this.setSetting('name', ev)"/>
+                                </label>
+                                <div class="o_atlas_rs_field_row">
+                                    <label class="o_atlas_rs_field">
+                                        <span>Prioridad</span>
+                                        <input class="o_input" type="number" min="0" max="9999"
+                                               t-att-value="state.settings.priority"
+                                               t-on-input="(ev) => this.setSetting('priority', ev)"/>
+                                    </label>
+                                    <label class="o_atlas_rs_field" t-if="!state.template.client_side">
+                                        <span>Formato de papel</span>
+                                        <select class="o_input" t-on-change="(ev) => this.setSetting('paperformat_id', ev)">
+                                            <option value="" t-att-selected="!state.settings.paperformat_id">
+                                                Original del reporte
+                                            </option>
+                                            <option t-foreach="state.paperformats" t-as="paperformat"
+                                                    t-key="paperformat.id" t-att-value="paperformat.id"
+                                                    t-att-selected="paperformat.id === state.settings.paperformat_id">
+                                                <t t-out="paperformat.name"/>
+                                            </option>
+                                        </select>
+                                    </label>
+                                </div>
+                                <label class="o_atlas_rs_field" t-if="!state.template.client_side">
+                                    <span>Título del documento</span>
+                                    <input class="o_input" type="text" maxlength="120"
+                                           t-att-value="state.draftSpec.title" t-on-input="setTitle"/>
+                                </label>
+                            </div>
+
+                            <div class="o_atlas_rs_group">
+                                <div class="o_atlas_rs_group_title">Estilo</div>
+                                <t t-foreach="styleFields" t-as="field" t-key="field.key">
+                                    <div class="o_atlas_rs_color_row"
+                                         t-if="!state.template.client_side or field.key === 'accent_color'">
+                                        <span class="o_atlas_rs_color_label" t-out="field.label"/>
+                                        <input type="color" class="o_atlas_rs_color_input"
+                                               t-att-value="state.draftSpec.style[field.key]"
+                                               t-on-input="(ev) => this.setStyle(field.key, ev)"/>
+                                        <code t-out="state.draftSpec.style[field.key]"/>
+                                    </div>
+                                </t>
+                                <t t-if="!state.template.client_side">
+                                    <label class="o_atlas_rs_field">
+                                        <span>Tipografía</span>
+                                        <select class="o_input" t-on-change="(ev) => this.setStyle('font_family', ev)">
+                                            <option t-foreach="fontOptions" t-as="font" t-key="font.value"
+                                                    t-att-value="font.value"
+                                                    t-att-selected="font.value === state.draftSpec.style.font_family">
+                                                <t t-out="font.label"/>
+                                            </option>
+                                        </select>
+                                    </label>
+                                    <div class="o_atlas_rs_field_row">
+                                        <label class="o_atlas_rs_field">
+                                            <span>Tamaño de letra (pt)</span>
+                                            <input class="o_input" type="number" min="8" max="16"
+                                                   t-att-value="state.draftSpec.style.font_size"
+                                                   t-on-input="setFontSize"/>
+                                        </label>
+                                        <label class="o_atlas_rs_check o_atlas_rs_check_inline">
+                                            <input type="checkbox" t-att-checked="state.draftSpec.style.compact"
+                                                   t-on-change="setCompact"/>
+                                            <span>Tablas compactas</span>
+                                        </label>
+                                    </div>
+                                </t>
+                            </div>
+                            <p class="o_atlas_rs_help" t-if="state.template.client_side">
+                                El ticket POS usa ajustes seguros sobre el recibo de Odoo 19:
+                                cabecera, pie, color de acento y visibilidad del sello de Odoo.
+                                El formato fiscal TFHKA no se modifica.
+                            </p>
+                            <p class="o_atlas_rs_help" t-else="">
+                                Los importes, impuestos y textos legales siempre provienen de Odoo.
+                                El editor solo controla la presentación del documento.
+                            </p>
+                        </t>
+
+                        <t t-if="state.activeTab === 'sections'">
+                            <p class="o_atlas_rs_help">
+                                Active, desactive y ordene las secciones. Los cambios se aplican a la
+                                vista previa al guardar.
+                            </p>
+                            <div t-foreach="state.draftSpec.sections" t-as="section" t-key="section.key"
+                                 t-att-class="section.enabled ? 'o_atlas_rs_section_card o_atlas_rs_section_card_on' : 'o_atlas_rs_section_card'">
+                                <div class="o_atlas_rs_section_head">
+                                    <label class="o_atlas_rs_check">
+                                        <input type="checkbox" t-att-checked="section.enabled"
+                                               t-on-change="(ev) => this.toggleSection(section.key, ev)"/>
+                                        <span class="o_atlas_rs_section_title"
+                                              t-out="sectionMeta(section.key).label"/>
+                                    </label>
+                                    <div class="o_atlas_rs_section_actions">
+                                        <button type="button" class="o_atlas_rs_icon_btn"
+                                                title="Subir" t-att-disabled="section_index === 0"
+                                                t-on-click="() => this.moveSection(section_index, -1)">
+                                            <i class="fa fa-arrow-up"/>
+                                        </button>
+                                        <button type="button" class="o_atlas_rs_icon_btn"
+                                                title="Bajar"
+                                                t-att-disabled="section_index === state.draftSpec.sections.length - 1"
+                                                t-on-click="() => this.moveSection(section_index, 1)">
+                                            <i class="fa fa-arrow-down"/>
+                                        </button>
+                                    </div>
+                                </div>
+                                <div class="o_atlas_rs_section_help"
+                                     t-if="sectionMeta(section.key).help"
+                                     t-out="sectionMeta(section.key).help"/>
+                                <div class="o_atlas_rs_section_options"
+                                     t-if="section.enabled and sectionMeta(section.key).options.length">
+                                    <t t-foreach="sectionMeta(section.key).options" t-as="opt" t-key="opt.key">
+                                        <label class="o_atlas_rs_check o_atlas_rs_option" t-if="opt.type === 'bool'">
+                                            <input type="checkbox"
+                                                   t-att-checked="sectionOption(section.key, opt.key)"
+                                                   t-on-change="(ev) => this.setSectionOption(section.key, opt.key, ev.target.checked)"/>
+                                            <span t-out="opt.label"/>
+                                        </label>
+                                        <label class="o_atlas_rs_field" t-if="opt.type === 'textarea'">
+                                            <span t-out="opt.label"/>
+                                            <textarea class="o_input" rows="3"
+                                                      t-att-value="sectionOption(section.key, opt.key)"
+                                                      t-on-input="(ev) => this.setSectionOption(section.key, opt.key, ev.target.value)"/>
+                                        </label>
+                                        <label class="o_atlas_rs_field"
+                                               t-if="opt.type !== 'bool' and opt.type !== 'textarea'">
+                                            <span t-out="opt.label"/>
+                                            <input class="o_input" type="text"
+                                                   t-att-value="sectionOption(section.key, opt.key)"
+                                                   t-on-input="(ev) => this.setSectionOption(section.key, opt.key, ev.target.value)"/>
+                                        </label>
+                                    </t>
+                                </div>
+                            </div>
+                        </t>
+
+                        <t t-if="state.activeTab === 'texts'">
+                            <p class="o_atlas_rs_help">
+                                Personalice las etiquetas visibles. Si deja un campo vacío se usa el
+                                texto automático del formato.
+                            </p>
+                            <div class="o_atlas_rs_label_row" t-if="currentProfile"
+                                 t-foreach="currentProfile.labels" t-as="label" t-key="label.key">
+                                <label class="o_atlas_rs_field">
+                                    <span t-out="label.label"/>
+                                    <div class="o_atlas_rs_label_input">
+                                        <input class="o_input" type="text" maxlength="160"
+                                               t-att-value="state.draftSpec.labels[label.key]"
+                                               t-att-placeholder="label.default || 'Automático'"
+                                               t-on-input="(ev) => this.setLabel(label.key, ev)"/>
+                                        <button type="button" class="o_atlas_rs_icon_btn" title="Restablecer"
+                                                t-on-click="() => this.resetLabel(label.key)">
+                                            <i class="fa fa-undo"/>
+                                        </button>
+                                    </div>
+                                </label>
+                            </div>
+                        </t>
+
+                        <t t-if="state.activeTab === 'catalog'">
+                            <p class="o_atlas_rs_help">
+                                Reportes documentales instalados. Los certificados se editan desde
+                                Atlas Formatos; los demás quedan para la fase de temas y extensión.
+                            </p>
+                            <input class="o_input" type="search" placeholder="Buscar reporte…"
+                                   t-model="state.catalogSearch"/>
+                            <div class="o_atlas_rs_catalog">
+                                <div class="o_atlas_rs_catalog_row" t-foreach="filteredCatalog"
+                                     t-as="report" t-key="report.report_name + report.model">
+                                    <div class="o_atlas_rs_catalog_main">
+                                        <div class="o_atlas_rs_catalog_name" t-out="report.name"/>
+                                        <div class="o_atlas_rs_catalog_meta">
+                                            <span t-out="report.model"/> · <span t-out="report.report_name"/>
+                                        </div>
+                                    </div>
+                                    <span class="o_atlas_rs_badge o_atlas_rs_badge_ok" t-if="report.certified"
+                                          t-out="report.profile_label"/>
+                                    <span class="o_atlas_rs_badge o_atlas_rs_badge_muted" t-else="">
+                                        No certificado
+                                    </span>
+                                </div>
+                            </div>
+                        </t>
+                    </div>
+                </aside>
+            </div>
+
+            <div class="o_atlas_rs_overlay" t-if="state.showHistory" t-on-click="closeHistory">
+                <div class="o_atlas_rs_drawer" t-on-click="(ev) => ev.stopPropagation()">
+                    <div class="o_atlas_rs_drawer_head">
+                        <div>
+                            <div class="o_atlas_rs_drawer_title">Historial de versiones</div>
+                            <div class="o_atlas_rs_drawer_sub" t-out="state.template.name"/>
+                        </div>
+                        <button type="button" class="o_atlas_rs_icon_btn" t-on-click="closeHistory" title="Cerrar">
+                            <i class="fa fa-times"/>
+                        </button>
+                    </div>
+                    <div class="o_atlas_rs_drawer_body">
+                        <div t-if="!state.versions.length" class="o_atlas_rs_empty_small">
+                            Aún no hay versiones publicadas de este formato.
+                        </div>
+                        <div class="o_atlas_rs_version_card" t-foreach="state.versions" t-as="version"
+                             t-key="version.id">
+                            <div class="o_atlas_rs_version_head">
+                                <strong>Versión <t t-out="version.version"/></strong>
+                                <span class="o_atlas_rs_badge o_atlas_rs_badge_ok" t-if="version.is_current">
+                                    Publicada actual
+                                </span>
+                                <button type="button" class="o_atlas_rs_btn o_atlas_rs_btn_small"
+                                        t-att-disabled="state.busy or (version.is_current and !dirty)"
+                                        t-on-click="() => this.confirmLoadVersion(version)">
+                                    Cargar en borrador
+                                </button>
+                            </div>
+                            <div class="o_atlas_rs_version_meta">
+                                <span t-out="formatDate(version.created_at)"/>
+                                <span>·</span>
+                                <span t-out="version.created_by"/>
+                                <span>·</span>
+                                <span t-if="version.render_ok" class="o_atlas_rs_ok_text">
+                                    <i class="fa fa-check"/> Render validado
+                                </span>
+                            </div>
+                            <div class="o_atlas_rs_version_note" t-if="version.note" t-out="version.note"/>
+                            <div class="o_atlas_rs_version_note o_atlas_rs_muted"
+                                 t-out="version.render_message"/>
+                        </div>
+                    </div>
+                    <div class="o_atlas_rs_drawer_foot">
+                        Cargar una versión reemplaza el borrador de trabajo; para aplicarla en
+                        producción debe publicarla. La versión publicada actual sigue activa
+                        mientras tanto.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </t>
+</templates>

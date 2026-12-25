@@ -1,0 +1,171 @@
+"""Perfil certificado del ticket POS no fiscal."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from odoo.addons.atlas_report_studio.services.profiles import (
+    DEFAULT_STYLE,
+    FONT_FAMILIES,
+    ReportProfile,
+    register_profile,
+)
+
+
+def _section_state(spec: dict[str, Any], key: str) -> tuple[bool, dict[str, Any]]:
+    """Devuelve (habilitada, opciones) de una sección de la especificación."""
+    for section in spec.get("sections", []):
+        if section.get("key") == key:
+            return bool(section.get("enabled")), section.get("options") or {}
+    return False, {}
+
+
+def build_pos_client_payload(spec: dict[str, Any]) -> dict[str, Any]:
+    """Resume la especificación POS en el contrato que consume el cliente OWL."""
+    style = spec.get("style") or {}
+    header_enabled, header_options = _section_state(spec, "header")
+    footer_enabled, footer_options = _section_state(spec, "footer")
+    title_text = (header_options.get("title_text") or "").strip()
+    subtitle_text = (header_options.get("subtitle_text") or "").strip()
+    footer_text = (footer_options.get("footer_text") or "").strip()
+    return {
+        "enabled": True,
+        "header_enabled": bool(header_enabled and (title_text or subtitle_text)),
+        "title_text": title_text,
+        "subtitle_text": subtitle_text,
+        "footer_enabled": bool(footer_enabled and footer_text),
+        "footer_text": footer_text,
+        "show_powered_by": bool(footer_options.get("show_powered_by", True)),
+        "accent_color": style.get("accent_color") or DEFAULT_STYLE["accent_color"],
+        "text_color": style.get("text_color") or DEFAULT_STYLE["text_color"],
+        "font_family": style.get("font_family") or "sans",
+        "font_size": style.get("font_size") or 10,
+    }
+
+
+class PosReceiptProfile(ReportProfile):
+    """Ajustes seguros del ticket POS no fiscal sobre el recibo OWL de Odoo."""
+
+    code = "pos.receipt"
+    name = "Ticket de punto de venta (no fiscal)"
+    area = "Punto de venta"
+    model = "pos.order"
+    source_report_names = ()
+    variants = ({"code": "receipt", "label": "Ticket POS no fiscal", "title": "Ticket POS"},)
+    labels: dict[str, tuple[str, str]] = {}
+    client_side = True
+    include_custom_section = False
+    sections = (
+        {
+            "key": "header",
+            "label": "Cabecera del ticket",
+            "help": "Texto que se imprime antes del encabezado estándar de Odoo.",
+            "options": (
+                {
+                    "key": "title_text",
+                    "label": "Título",
+                    "type": "text",
+                    "default": "",
+                    "max_length": 80,
+                },
+                {
+                    "key": "subtitle_text",
+                    "label": "Subtítulo",
+                    "type": "text",
+                    "default": "",
+                    "max_length": 120,
+                },
+            ),
+        },
+        {
+            "key": "footer",
+            "label": "Pie del ticket",
+            "help": "Mensaje adicional al final del recibo y sello de Odoo.",
+            "options": (
+                {
+                    "key": "footer_text",
+                    "label": "Texto del pie",
+                    "type": "textarea",
+                    "default": "",
+                    "max_length": 400,
+                },
+                {
+                    "key": "show_powered_by",
+                    "label": "Mostrar «Powered by Odoo»",
+                    "type": "bool",
+                    "default": True,
+                },
+            ),
+        },
+    )
+
+    def is_available(self, env: Any) -> bool:
+        """Disponible solo si point_of_sale está instalado."""
+        try:
+            env["pos.order"]
+        except KeyError:
+            return False
+        return True
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """El ticket POS no participa en el despacho QWeb del servidor."""
+        return False
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Cualquier pedido POS corresponde a la variante de ticket."""
+        return variant_code == "receipt"
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Pedidos POS de la compañía para la vista previa del editor."""
+        return (
+            env["pos.order"]
+            .sudo()
+            .search([("company_id", "=", company.id)], order="id desc", limit=limit)
+        )
+
+    def get_base_action(self, env: Any) -> Any:
+        """El perfil POS no usa acciones QWeb del servidor."""
+        raise NotImplementedError
+
+    def _sample_values(self, env: Any, template: Any, layout: dict[str, Any]) -> dict[str, Any]:
+        """Datos de ejemplo para la vista previa del ticket."""
+        company = template.company_id
+        symbol = company.currency_id.symbol or "$"
+        lines = [
+            {"name": "Café americano", "qty": "2", "price": "2.50", "subtotal": "5.00"},
+            {"name": "Sándwich mixto", "qty": "1", "price": "4.75", "subtotal": "4.75"},
+            {"name": "Jugo natural", "qty": "1", "price": "2.25", "subtotal": "2.25"},
+        ]
+        subtotal = 12.00
+        tax = 1.92
+        total = 13.92
+        return {
+            "company_name": company.name or "Mi empresa",
+            "company_vat": company.vat or "",
+            "config_name": template.name or "Punto de venta",
+            "order_ref": "POS/00042",
+            "cashier": "Cajera de ejemplo",
+            "date": "25/12/2026 10:30",
+            "lines": lines,
+            "subtotal": f"{symbol} {subtotal:,.2f}",
+            "tax_label": "IVA 16%",
+            "tax": f"{symbol} {tax:,.2f}",
+            "total": f"{symbol} {total:,.2f}",
+            "payment_method": "Efectivo",
+            "payment_amount": f"{symbol} {total:,.2f}",
+            "change": f"{symbol} 1.08",
+        }
+
+    def render_preview_html(self, env: Any, template: Any, res_id: int | None = None) -> str:
+        """Genera la vista previa HTML del ticket con los ajustes de trabajo."""
+        payload = build_pos_client_payload(template.spec or {})
+        sample = self._sample_values(env, template, payload)
+        font_css = FONT_FAMILIES.get(payload["font_family"], FONT_FAMILIES["sans"])
+        html = env["ir.qweb"]._render(
+            "atlas_report_studio_pos.pos_preview",
+            {"layout": payload, "sample": sample, "font_css": font_css},
+        )
+        return str(html)
+
+
+register_profile(PosReceiptProfile)
