@@ -5,7 +5,7 @@ Permite diseñar la presentación de facturas, notas de crédito, presupuestos,
 órdenes de venta, solicitudes de cotización y órdenes de compra con vista previa
 real, versionado, publicación y rollback, sin escribir QWeb ni código.
 
-- **Versión:** `19.0.1.5.0`
+- **Versión:** `19.0.1.6.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `web`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -53,6 +53,7 @@ instalado. El perfil de ticket POS se instala con el addon puente
 | `stock.delivery` | Remisión / nota de entrega, comprobante de recepción | `stock.report_deliveryslip` | Variantes por tipo de operación (salida/entrada); cantidades, lote/serie en entregas validadas, backorders y firmas |
 | `stock.picking` | Operaciones de picking | `stock.report_picking` | Productos, demanda, hecho, ubicaciones origen/destino e instrucciones |
 | `stock.return` | Comprobante de devolución | `stock.report_return_document` | Dirección de devolución, código de barras e instrucciones editables para el paquete |
+| `stock.inventory` | Conteo de inventario (multi-documento) | `stock.report_inventory` | Varios quantos en una página agrupados por ubicación; lote, paquete, cantidad opcional, SKU y firmas |
 | `account.payment` | Recibo de pago (cobro), recibo de pago (egreso) | `account.report_payment_receipt` | Importe destacado, método, diario, concepto y facturas conciliadas |
 | `account.statement` | Estado de cuenta bancario, estado de cuenta de caja | `account.report_statement` | Diario, cuenta, saldos inicial/final y movimientos con importe y contraparte |
 | `mrp.production` | Orden de fabricación | `mrp.report_mrporder` | Producto y cantidades, código de barras, componentes por consumir/consumidos y operaciones con duraciones |
@@ -181,7 +182,8 @@ La suite se ejecuta en CI con `account`, `sale_management`, `purchase_stock`,
   entrega validada con lote/serie, opciones de columnas, picking operations,
   comprobante de devolución con código de barras, recibos de cobro/egreso y
   estados de cuenta bancarios con saldos y movimientos y órdenes de
-  fabricación y órdenes de trabajo con componentes y operaciones;
+  fabricación y órdenes de trabajo con componentes y operaciones, y conteo de
+  inventario multi-documento con cantidad opcional;
 - perfil POS: especificación, entrega al POS, prioridad, archivo y vista previa.
 
 La prueba `TestAtlasReportUI` (etiqueta `atlas_report_ui`) abre el editor en un
@@ -222,6 +224,9 @@ resto de Odoo.
 - Los perfiles de fabricación muestran los componentes y las operaciones
   registradas; no incluyen el desglose jerárquico de lista de materiales (BoM
   Overview), etiquetas ZPL ni el reporte de resumen MO.
+- El conteo de inventario usa el layout externo de compañía y una tabla propia
+  agrupada por ubicación; no usa el layout interno ni los grupos de
+  visibilidad por usuario del reporte original.
 - Los formatos certificados no reproducen todas las variantes de localización
   de Odoo; si necesita una variante legal específica de país, debe certificarse
   su perfil con pruebas de regresión.

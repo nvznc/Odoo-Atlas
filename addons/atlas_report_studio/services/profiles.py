@@ -180,6 +180,7 @@ class ReportProfile:
     labels: dict[str, tuple[str, str]] = {}
     client_side: bool = False
     theme_only: bool = False
+    multi_doc: bool = False
     totals_template: str = "account.document_tax_totals"
     include_custom_section: bool = True
 
@@ -344,6 +345,7 @@ class ReportProfile:
             "model": self.model,
             "client_side": self.client_side,
             "theme_mode": bool(self.theme_only),
+            "multi_doc": bool(self.multi_doc),
             "dynamic_variants": False,
             "has_pdf": not self.client_side,
             "variants": [dict(variant) for variant in self.variants],
@@ -2918,6 +2920,202 @@ class MrpWorkorderProfile(ReportProfile):
 """
 
 
+class CountSheetProfile(ReportProfile):
+    """Conteo de inventario multi-documento agrupado por ubicación."""
+
+    code = "stock.inventory"
+    name = "Conteos de inventario (Inventario)"
+    area = "Inventario"
+    model = "stock.quant"
+    source_report_names = ("stock.report_inventory",)
+    variants = (
+        {
+            "code": "count",
+            "label": "Conteo de inventario",
+            "title": "Conteo de inventario",
+        },
+    )
+    labels = {
+        "products": ("Productos", "Productos"),
+        "product": ("Producto", "Producto"),
+        "lot": ("Lote / Serie", "Lote / Serie"),
+        "package": ("Paquete", "Paquete"),
+        "quantity": ("Cantidad", "Cantidad"),
+        "counted_by": ("Contado por", "Contado por"),
+        "reviewed_by": ("Revisado por", "Revisado por"),
+        "no_lines": ("Sin productos", "Sin productos para mostrar."),
+    }
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título y número de productos."},
+        {
+            "key": "lines",
+            "label": "Detalle por ubicación",
+            "help": "Productos agrupados por ubicación, con lote, paquete y cantidad.",
+            "options": (
+                {
+                    "key": "show_sku",
+                    "label": "Mostrar código de producto",
+                    "type": "bool",
+                    "default": True,
+                },
+                {
+                    "key": "show_lot",
+                    "label": "Mostrar columna Lote / Serie",
+                    "type": "bool",
+                    "default": True,
+                },
+                {
+                    "key": "show_package",
+                    "label": "Mostrar columna Paquete",
+                    "type": "bool",
+                    "default": True,
+                },
+                {
+                    "key": "show_quantity",
+                    "label": "Mostrar cantidad del sistema (vacío = espacio para escribir)",
+                    "type": "bool",
+                    "default": False,
+                },
+            ),
+        },
+        {"key": "signature", "label": "Firmas", "help": "Líneas de contado y revisado."},
+    )
+    multi_doc = True
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """Coincide con la acción de conteo de inventario."""
+        return source_report_name == "stock.report_inventory" and variant_code == "count"
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Cualquier quant corresponde al conteo de inventario."""
+        return variant_code == "count"
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Devuelve los cuants de la compañía para la vista previa."""
+        return (
+            env["stock.quant"]
+            .sudo()
+            .search(
+                [("company_id", "=", company.id)],
+                order="location_id, product_id, id",
+                limit=limit,
+            )
+        )
+
+    def render_multi_doc_body(self) -> str:
+        """Genera el cuerpo único del conteo a partir de todos los documentos."""
+        parts: list[str] = []
+        for section in self.spec.get("sections", []):
+            if not section.get("enabled"):
+                continue
+            key = section["key"]
+            options = section.get("options") or {}
+            if key == "header":
+                content = self._multi_header_xml()
+            elif key == "lines":
+                content = self._multi_lines_xml(options)
+            elif key == "signature":
+                content = self._multi_signature_xml()
+            elif key == "custom":
+                content = self._custom_xml(options)
+            else:
+                content = ""
+            if content:
+                parts.append(f'<div class="atlas-section atlas-section-{key}">{content}</div>')
+        return "\n".join(parts)
+
+    def _multi_header_xml(self) -> str:
+        title = esc(self._title())
+        products = esc(self._label("products", "Productos"))
+        return f"""
+<div class="atlas-header">
+  <table class="atlas-header-table"><tr>
+    <td class="atlas-header-main">
+      <div class="atlas-title">{title}</div>
+      <div class="atlas-doc-name">{products}: <span t-out="len(docs)"/></div>
+    </td>
+  </tr></table>
+</div>
+"""
+
+    def _multi_lines_xml(self, options: dict[str, Any]) -> str:
+        product = esc(self._label("product", "Producto"))
+        lot = esc(self._label("lot", "Lote / Serie"))
+        package = esc(self._label("package", "Paquete"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        empty = esc(self._label("no_lines", "Sin productos para mostrar."))
+        sku = ""
+        if options.get("show_sku"):
+            sku = (
+                '<span t-if="quant.product_id.default_code" class="atlas-sku">'
+                '[<t t-out="quant.product_id.default_code"/>]</span> '
+            )
+        lot_th = f'<th class="text-start">{lot}</th>' if options.get("show_lot") else ""
+        lot_td = ""
+        if options.get("show_lot"):
+            lot_td = '<td><span t-if="quant.lot_id" t-out="quant.lot_id.name"/></td>'
+        package_th = f'<th class="text-start">{package}</th>' if options.get("show_package") else ""
+        package_td = ""
+        if options.get("show_package"):
+            package_td = '<td><span t-if="quant.package_id" t-out="quant.package_id.name"/></td>'
+        if options.get("show_quantity"):
+            quantity_td = (
+                '<td class="text-end text-nowrap atlas-qty-cell">'
+                '<span t-out="quant.quantity"/>'
+                '<span t-field="quant.product_uom_id" groups="uom.group_uom"/>'
+                "</td>"
+            )
+        else:
+            quantity_td = '<td class="text-end"/>'
+        colspan = 2 + int(bool(options.get("show_lot"))) + int(bool(options.get("show_package")))
+        return f"""
+<t t-set="atlas_locations" t-value="docs.mapped('location_id')"/>
+<table class="table atlas-lines">
+  <thead><tr>
+    <th class="text-start">{product}</th>
+    {lot_th}
+    {package_th}
+    <th class="text-end">{quantity}</th>
+  </tr></thead>
+  <tbody>
+    <tr t-if="not docs">
+      <td colspan="{colspan}" class="text-center atlas-empty">{empty}</td>
+    </tr>
+    <t t-foreach="atlas_locations" t-as="location">
+      <tr class="atlas-line-section">
+        <td t-att-colspan="{colspan}"><span t-out="location.complete_name"/></td>
+      </tr>
+      <tr t-foreach="docs.filtered(lambda q: q.location_id.id == location.id)" t-as="quant">
+        <td>{sku}<span t-out="quant.product_id.name"/></td>
+        {lot_td}
+        {package_td}
+        {quantity_td}
+      </tr>
+    </t>
+  </tbody>
+</table>
+"""
+
+    def _multi_signature_xml(self) -> str:
+        counted = esc(self._label("counted_by", "Contado por"))
+        reviewed = esc(self._label("reviewed_by", "Revisado por"))
+        return f"""
+<table class="atlas-signatures">
+  <tr>
+    <td style="width: 48%;">
+      <div class="atlas-signature-line"></div>
+      <div class="atlas-signature-caption">{counted}</div>
+    </td>
+    <td style="width: 4%;"></td>
+    <td style="width: 48%;">
+      <div class="atlas-signature-line"></div>
+      <div class="atlas-signature-caption">{reviewed}</div>
+    </td>
+  </tr>
+</table>
+"""
+
+
 THEME_SECTION: dict[str, Any] = {
     "key": "theme",
     "label": "Opciones del tema",
@@ -3032,6 +3230,7 @@ PROFILE_CLASSES: tuple[type[ReportProfile], ...] = (
     StockDeliveryProfile,
     StockPickingProfile,
     StockReturnProfile,
+    CountSheetProfile,
     AccountPaymentProfile,
     AccountStatementProfile,
     MrpProductionProfile,

@@ -119,10 +119,28 @@ def _compile_theme_css(profile: Any) -> str:
     return "\n".join(rules)
 
 
+def _build_multi_doc_qweb(profile: Any, css: str) -> str:
+    """Envuelve un perfil multi-documento en una sola página con layout externo."""
+    body = profile.render_multi_doc_body()
+    return f"""<t t-call="web.html_container">
+    <t t-set="o" t-value="docs[:1]"/>
+    <t t-set="company" t-value="docs[:1].company_id"/>
+    <t t-set="forced_vat" t-value="0"/>
+    <t t-call="web.external_layout">
+        <div class="page atlas-doc">
+            <style type="text/css">{css}</style>
+            {body}
+        </div>
+    </t>
+</t>"""
+
+
 def _build_qweb(profile: Any) -> str:
     """Envuelve el cuerpo del perfil con el layout externo estándar de Odoo."""
     spec = profile.spec
     css = _build_css(spec["style"])
+    if profile.multi_doc:
+        return _build_multi_doc_qweb(profile, css)
     body = profile.render_body()
     header_setup = profile.render_header_setup()
     return f"""<t t-call="web.html_container">

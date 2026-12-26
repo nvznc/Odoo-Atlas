@@ -2378,3 +2378,84 @@ certificado de órdenes de trabajo de Fabricación (`mrp.workorder`).
    específicas.
 4. Las órdenes de trabajo no incluyen el desglose jerárquico de BoM Overview,
    etiquetas ZPL ni el reporte MO Overview.
+
+---
+
+## 30. Atlas Formatos: conteo de inventario multi-documento (2026-12-26)
+
+Se amplía `atlas_report_studio` a la versión `19.0.1.6.0` con soporte de
+perfiles multi-documento y el perfil certificado de conteo de inventario
+(Count Sheet).
+
+### 30.1 Funcionalidad
+
+- **Soporte multi-documento en el compilador:**
+  - nueva bandera `multi_doc` en perfiles;
+  - el wrapper genera una sola página con `web.html_container` y
+    `web.external_layout` para todos los documentos, en lugar de una página por
+    registro;
+  - el perfil recibe todos los documentos (`docs`) y construye su cuerpo con
+    `render_multi_doc_body()`;
+  - la vista previa, publicación, versiones, prioridad, archivo y rollback
+    funcionan igual que en los perfiles de un documento.
+- **`stock.inventory` — Conteos de inventario (Inventario):**
+  - variante `count` sobre `stock.report_inventory`, modelo `stock.quant`;
+  - cabecera con título y número de productos;
+  - tabla única agrupada por ubicación (`location_id.complete_name`) con todos
+    los quantos seleccionados;
+  - columnas: producto con SKU opcional, lote/serie opcional, paquete opcional
+    y cantidad;
+  - por defecto la cantidad del sistema queda en blanco para escribir a mano,
+    como en el conteo físico; la opción **Mostrar cantidad del sistema** activa
+    la cantidad y la unidad de medida;
+  - firmas de **Contado por** y **Revisado por**;
+  - etiquetas, estilos y texto adicional.
+- El catálogo muestra el conteo de inventario como certificado y deja de
+  ofrecer modo tema para `stock.report_inventory`.
+- La vista previa usa los quantos reales de la compañía (hasta 50 en el
+  selector) y agrupa por ubicación.
+
+### 30.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `mrp`, `point_of_sale`,
+  `product_custom_margin`, `atlas_report_studio` y `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **68 pruebas, 0 fallos, 0 errores** (61 del addon principal y 7 del puente
+  POS).
+- Nueva prueba de conteo de inventario: dos productos almacenables con
+  inventario aplicado, publicación, render multi-documento en una tabla
+  agrupada por ubicación, SKU, lote, paquete, firmas y cantidad oculta por
+  defecto; segundo formato prioritario con cantidad visible, lote/paquete
+  ocultos y texto adicional.
+- Pruebas de humo UI con Edge headless (etiqueta `atlas_report_ui`, excluida
+  del CI estándar): **2 pruebas, 0 fallos**.
+- Ruff check, Ruff format check, `node --check`, parseo XML y `compileall`: OK.
+- CI de GitHub: workflow existente ejecuta las pruebas nuevas del addon.
+
+### 30.3 Archivos modificados
+
+- `addons/atlas_report_studio/__manifest__.py`: versión `19.0.1.6.0`.
+- `addons/atlas_report_studio/services/profiles.py`: bandera `multi_doc`,
+  perfil `CountSheetProfile` y registro.
+- `addons/atlas_report_studio/services/compiler.py`: wrapper y compilación
+  multi-documento.
+- `addons/atlas_report_studio/tests/test_operation_profiles.py`: caso de conteo
+  de inventario y catálogo.
+- `addons/atlas_report_studio/tests/test_compiler.py`: variante de conteo en
+  compilación por defecto.
+- `addons/atlas_report_studio/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 30.4 Pendientes
+
+1. Evaluar perfiles certificados para otros documentos de módulos instalados en
+   producción: detalle de ventas POS, resumen MO, recepción, tareas/proyecto o
+   partes de horas.
+2. Evaluar un renderer OWL propio para rediseño completo del ticket POS,
+   coordinado con `pos_bcv_multi_currency`, `pos_ve_fiscal` y los demás addons
+   que heredan `point_of_sale.OrderReceipt`.
+3. Certificar variantes legales por localización con pruebas de regresión
+   específicas.
+4. El conteo de inventario usa una tabla propia agrupada por ubicación con
+   layout externo de compañía; no usa el layout interno ni los grupos de
+   visibilidad por usuario del reporte original.

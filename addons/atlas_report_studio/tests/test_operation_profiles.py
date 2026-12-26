@@ -223,6 +223,74 @@ class TestAtlasReportOperations(AtlasReportCommon):
         self.assertIn("Incluya la factura original en el paquete.", html)
         self.assertNotIn('class="atlas-barcode"', html)
 
+    def _make_count_quants(self):
+        """Crea dos quantos con inventario aplicado en el almacén de la compañía."""
+        warehouse = self._get_warehouse()
+        other = (
+            self.env["product.product"]
+            .sudo()
+            .create(
+                {
+                    "name": "Cable Atlas",
+                    "type": "consu",
+                    "is_storable": True,
+                    "default_code": "CABLE-ATL",
+                }
+            )
+        )
+        quants = self.env["stock.quant"].sudo()
+        for product, quantity in ((self.stock_product, 7.0), (other, 3.0)):
+            quant = (
+                self.env["stock.quant"]
+                .sudo()
+                .create(
+                    {
+                        "product_id": product.id,
+                        "location_id": warehouse.lot_stock_id.id,
+                        "inventory_quantity": quantity,
+                    }
+                )
+            )
+            quant.action_apply_inventory()
+            quants |= quant
+        return quants
+
+    def test_inventory_count_sheet_profile_and_options(self):
+        """El conteo de inventario agrupa por ubicación y permite mostrar cantidad."""
+        quants = self._make_count_quants()
+        warehouse = self._get_warehouse()
+        template = self._make_template("stock.inventory", "count", title="CONTEO INVENTARIO ATLAS")
+        template.action_publish(test_res_id=quants[0].id)
+        html = self._render_html("stock.action_report_inventory", quants)
+        self.assertIn("CONTEO INVENTARIO ATLAS", html)
+        self.assertIn(warehouse.lot_stock_id.complete_name, html)
+        self.assertIn("Producto Almacén Atlas", html)
+        self.assertIn("Cable Atlas", html)
+        self.assertIn("ATLAS-ALM", html)
+        self.assertIn("CABLE-ATL", html)
+        self.assertIn("Lote / Serie", html)
+        self.assertIn("Paquete", html)
+        self.assertIn("Contado por", html)
+        self.assertIn("Revisado por", html)
+        self.assertNotIn("atlas-qty-cell", html)
+        spec = self._default_spec("stock.inventory", "count", "CONTEO CON CANTIDAD")
+        for section in spec["sections"]:
+            if section["key"] == "lines":
+                section["options"]["show_quantity"] = True
+                section["options"]["show_lot"] = False
+                section["options"]["show_package"] = False
+            elif section["key"] == "custom":
+                section["enabled"] = True
+                section["options"]["text"] = "Conteo físico verificado en almacén."
+        with_quantity = self._make_template("stock.inventory", "count", spec=spec, priority=50)
+        with_quantity.action_publish(test_res_id=quants[0].id)
+        html = self._render_html("stock.action_report_inventory", quants)
+        self.assertIn("CONTEO CON CANTIDAD", html)
+        self.assertIn("Conteo físico verificado en almacén.", html)
+        self.assertIn("atlas-qty-cell", html)
+        self.assertNotIn("Lote / Serie", html)
+        self.assertNotIn("Paquete", html)
+
     def _make_workorder(self):
         """Crea una orden de fabricación con operación y devuelve su orden de trabajo."""
         if "mrp.workorder" not in self.env:
@@ -410,6 +478,7 @@ class TestAtlasReportOperations(AtlasReportCommon):
                 "stock.delivery",
                 "stock.picking",
                 "stock.return",
+                "stock.inventory",
                 "account.payment",
                 "account.statement",
             }.issubset(codes)
@@ -419,6 +488,7 @@ class TestAtlasReportOperations(AtlasReportCommon):
             "stock.report_deliveryslip",
             "stock.report_picking",
             "stock.report_return_document",
+            "stock.report_inventory",
             "account.report_payment_receipt",
         ):
             item = catalog[report_name]

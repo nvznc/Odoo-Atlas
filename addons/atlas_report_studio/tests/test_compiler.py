@@ -22,6 +22,7 @@ class TestAtlasReportCompiler(TransactionCase):
             ("stock.delivery", ["delivery", "receipt"]),
             ("stock.picking", ["operations"]),
             ("stock.return", ["return"]),
+            ("stock.inventory", ["count"]),
             ("account.payment", ["inbound", "outbound"]),
             ("account.statement", ["bank", "cash"]),
             ("mrp.production", ["manufacturing"]),
