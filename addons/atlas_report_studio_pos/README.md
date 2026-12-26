@@ -3,7 +3,7 @@
 Puente entre **Atlas Formatos** y el **Punto de Venta** de Odoo 19 Community
 para el ticket POS no fiscal.
 
-- **Versión:** `19.0.1.1.0`
+- **Versión:** `19.0.1.2.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `atlas_report_studio`, `point_of_sale`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -51,8 +51,21 @@ odoo-bin server -c odoo.conf -d MI_BASE \
   - ocultación del sello de Odoo si se configura.
 - `receipt_layout.js` normaliza los layouts antes de usarlos: completa valores
   por defecto para layouts antiguos guardados en `localStorage` y descarta
-  colores, tipografías o tamaños inválidos. La vista previa y el recibo OWL
-  consumen el mismo `font_stack`, `font_size`, `text_color` y `accent_color`.
+  colores, tipografías, tamaños u objetos inválidos. La vista previa y el recibo
+  OWL consumen el mismo `font_stack`, `font_size`, `text_color`, `accent_color`
+  y `objects`.
+- **Etiquetas del ticket (`objects`):** el perfil POS guarda para diez
+  etiquetas del cuerpo (`receipt`, `date`, `cashier`, `pos_config`, `product`,
+  `amount`, `subtotal`, `tax`, `total`, `change`) su texto, visibilidad y
+  desplazamiento X/Y validado entre -120 y 120 px. La vista previa permite
+  seleccionar, editar, arrastrar, mover, ocultar/eliminar y restablecer cada
+  etiqueta. En el recibo OWL real se aplican texto, visibilidad y
+  desplazamiento a las etiquetas equivalentes **Subtotal**, **Total** y
+  **Cambio**; el resto de etiquetas de la maqueta de vista previa se conserva
+  como contrato visual ampliable.
+- El editor mantiene una marca explícita de cambios pendientes
+  (`draftRevision`) para que Guardar y Publicar se activen también al editar
+  objetos anidados del spec.
 - **Aislamiento fiscal:** `resolveReceiptLayout` devuelve `null` cuando
   `order.veFiscalOutput === "fiscal"`, por lo que el documento fiscal TFHKA no
   recibe los estilos de Atlas. El ticket térmico no fiscal
@@ -83,9 +96,10 @@ odoo-bin server -c odoo.conf -d MI_BASE \
 Cubre disponibilidad del perfil en el editor, publicación y entrega del layout,
 edición sin publicar, selección explícita por POS, prioridad, archivo,
 desactivación de secciones, límites de texto, escape de la vista previa,
-sanitización del payload (`font_stack`, tamaño y colores), paridad tipográfica
-de la vista previa y contrato estático de la plantilla OWL con aislamiento
-fiscal.
+sanitización del payload (`font_stack`, tamaño, colores y `objects`), edición
+directa de etiquetas en la vista previa (texto, arrastre, movimiento,
+visibilidad y guardado), paridad tipográfica de la vista previa y contrato
+estático de la plantilla OWL con aislamiento fiscal.
 
 ## 5. Limitaciones conocidas
 

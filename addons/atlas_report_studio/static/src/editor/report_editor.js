@@ -19,6 +19,25 @@ const STYLE_FIELDS = [
 
 const THEME_PROFILE = "theme.generic";
 
+const POS_OBJECT_META = {
+    receipt: { label: "Recibo", group: "Información", defaultText: "Recibo" },
+    date: { label: "Fecha", group: "Información", defaultText: "Fecha" },
+    cashier: { label: "Atendido por", group: "Información", defaultText: "Atendido por" },
+    pos_config: {
+        label: "Punto de venta",
+        group: "Información",
+        defaultText: "Punto de venta",
+    },
+    product: { label: "Producto", group: "Detalle de productos", defaultText: "Producto" },
+    amount: { label: "Importe", group: "Detalle de productos", defaultText: "Importe" },
+    subtotal: { label: "Subtotal", group: "Totales", defaultText: "Subtotal" },
+    tax: { label: "Impuesto", group: "Totales", defaultText: "IVA 16%" },
+    total: { label: "Total", group: "Totales", defaultText: "Total" },
+    change: { label: "Cambio", group: "Pagos", defaultText: "Cambio" },
+};
+
+const POS_OBJECT_OFFSET_LIMIT = 120;
+
 function clone(value) {
     return JSON.parse(JSON.stringify(value));
 }
@@ -85,6 +104,8 @@ export class ReportEditor extends Component {
             catalogSearch: "",
             activeMenu: "inicio",
             selectedSectionKey: "",
+            selectedObjectKey: "",
+            draftRevision: 0,
             explorerKey: "root",
             showExplorer: true,
             showInspector: true,
@@ -101,10 +122,16 @@ export class ReportEditor extends Component {
         if (!this.state.draftSpec) {
             return false;
         }
+        // La revisión explícita notifica cambios en objetos anidados del spec.
+        void this.state.draftRevision;
         return (
             JSON.stringify(this.state.draftSpec) !== this.state.savedSpecJson ||
             JSON.stringify(this.state.settings) !== this.state.savedSettingsJson
         );
+    }
+
+    touchDraft() {
+        this.state.draftRevision += 1;
     }
 
     get currentProfile() {
@@ -215,6 +242,27 @@ export class ReportEditor extends Component {
         return section ? this.sectionMeta(section.key) : null;
     }
 
+    get selectedObjectMeta() {
+        const key = this.state.selectedObjectKey;
+        if (!key) {
+            return null;
+        }
+        return POS_OBJECT_META[key] || { label: key, group: "Etiqueta", defaultText: "" };
+    }
+
+    get selectedObject() {
+        const key = this.state.selectedObjectKey;
+        const objects = this.state.draftSpec && this.state.draftSpec.objects;
+        if (!key || !objects || !objects[key]) {
+            return null;
+        }
+        return {
+            key,
+            ...this.selectedObjectMeta,
+            ...objects[key],
+        };
+    }
+
     get ribbonTabs() {
         const template = this.state.template;
         if (!template) {
@@ -231,8 +279,16 @@ export class ReportEditor extends Component {
         }
         tabs.push({ key: "vista", label: "Vista" });
         const meta = this.selectedSectionMeta;
-        if (this.selectedSection && meta) {
+        if (
+            this.selectedSection &&
+            meta &&
+            (this.state.activeTab === "sections" || this.state.explorerKey.startsWith("section:"))
+        ) {
             tabs.push({ key: "seccion", label: `Sección: ${meta.label}`, contextual: true });
+        }
+        if (this.selectedObject) {
+            const text = this.selectedObject.text || this.selectedObject.label;
+            tabs.push({ key: "objeto", label: `Etiqueta: ${text}`, contextual: true });
         }
         return tabs;
     }
@@ -405,6 +461,26 @@ export class ReportEditor extends Component {
                 }
                 break;
             }
+            case "objeto": {
+                const obj = this.selectedObject;
+                if (obj) {
+                    add("Etiqueta seleccionada", [
+                        this.makeCmd("object-focus", "Editar texto", "fa-i-cursor"),
+                        this.makeCmd("object-toggle", obj.visible ? "Eliminar" : "Mostrar", obj.visible ? "fa-eye-slash" : "fa-eye"),
+                    ]);
+                    add("Mover", [
+                        this.makeCmd("object-left", "Izquierda", "fa-arrow-left", obj.offset_x <= -POS_OBJECT_OFFSET_LIMIT),
+                        this.makeCmd("object-right", "Derecha", "fa-arrow-right", obj.offset_x >= POS_OBJECT_OFFSET_LIMIT),
+                        this.makeCmd("object-up", "Arriba", "fa-arrow-up", obj.offset_y <= -POS_OBJECT_OFFSET_LIMIT),
+                        this.makeCmd("object-down", "Abajo", "fa-arrow-down", obj.offset_y >= POS_OBJECT_OFFSET_LIMIT),
+                    ]);
+                    add("Propiedades", [
+                        this.makeCmd("object-reset", "Restablecer", "fa-undo"),
+                        this.makeCmd("object-clear", "Deseleccionar", "fa-times"),
+                    ]);
+                }
+                break;
+            }
             default:
                 break;
         }
@@ -415,6 +491,10 @@ export class ReportEditor extends Component {
         const template = this.state.template;
         if (!template) {
             return "";
+        }
+        if (this.activeMenuKey === "objeto" && this.selectedObject) {
+            const obj = this.selectedObject;
+            return `${obj.group} · arrastre la etiqueta en la vista previa o edite sus propiedades`;
         }
         if (this.activeMenuKey === "seccion" && this.selectedSectionMeta) {
             return [this.selectedSectionMeta.label, this.selectedSectionMeta.help]
@@ -466,6 +546,31 @@ export class ReportEditor extends Component {
             },
         ];
         const spec = this.state.draftSpec;
+        if (template.client_side && spec && spec.objects) {
+            const objectEntries = Object.entries(spec.objects);
+            const visibleObjects = objectEntries.filter(([, obj]) => obj.visible).length;
+            nodes.push({
+                key: "objects",
+                depth: 1,
+                icon: "fa-tags",
+                label: "Etiquetas del ticket",
+                meta: `${visibleObjects}/${objectEntries.length}`,
+                menu: "insertar",
+                tab: "design",
+            });
+            for (const [key, obj] of objectEntries) {
+                const meta = POS_OBJECT_META[key] || { label: key };
+                nodes.push({
+                    key: `object:${key}`,
+                    depth: 2,
+                    icon: obj.visible ? "fa-tag" : "fa-eye-slash",
+                    label: obj.text || meta.label,
+                    meta: obj.visible ? "Visible" : "Oculta",
+                    menu: "objeto",
+                    objectKey: key,
+                });
+            }
+        }
         if (spec && Array.isArray(spec.sections) && spec.sections.length) {
             const visible = spec.sections.filter((section) => section.enabled).length;
             nodes.push({
@@ -546,6 +651,7 @@ export class ReportEditor extends Component {
             this.state.showNew = false;
             this.state.activeMenu = "inicio";
             this.state.explorerKey = "root";
+            this.state.selectedObjectKey = "";
             this.state.recordId = false;
             this.state.previewNonce = 0;
             if (data.selected) {
@@ -572,7 +678,29 @@ export class ReportEditor extends Component {
         this.state.error = "";
         this.state.activeMenu = "inicio";
         this.state.selectedSectionKey = "";
+        this.state.selectedObjectKey = "";
         this.state.explorerKey = "root";
+    }
+
+    ensureDraftObjects() {
+        const draft = this.state.draftSpec;
+        if (!draft || !this.state.template || !this.state.template.client_side) {
+            return;
+        }
+        if (!draft.objects || typeof draft.objects !== "object") {
+            draft.objects = {};
+        }
+        for (const [key, meta] of Object.entries(POS_OBJECT_META)) {
+            const current = draft.objects[key] || {};
+            const offsetX = Number.isInteger(current.offset_x) ? current.offset_x : 0;
+            const offsetY = Number.isInteger(current.offset_y) ? current.offset_y : 0;
+            draft.objects[key] = {
+                text: typeof current.text === "string" ? current.text : meta.defaultText,
+                visible: current.visible !== false,
+                offset_x: Math.max(-POS_OBJECT_OFFSET_LIMIT, Math.min(POS_OBJECT_OFFSET_LIMIT, offsetX)),
+                offset_y: Math.max(-POS_OBJECT_OFFSET_LIMIT, Math.min(POS_OBJECT_OFFSET_LIMIT, offsetY)),
+            };
+        }
     }
 
     applyPayload(payload, refresh = true, resetRecord = true) {
@@ -580,7 +708,12 @@ export class ReportEditor extends Component {
         this.state.selectedId = payload.id;
         this.state.baseHash = payload.working_hash || "";
         this.state.draftSpec = clone(payload.spec);
-        this.state.savedSpecJson = JSON.stringify(payload.spec);
+        this.ensureDraftObjects();
+        this.state.savedSpecJson = JSON.stringify(this.state.draftSpec);
+        const objects = (this.state.draftSpec && this.state.draftSpec.objects) || {};
+        if (!this.state.selectedObjectKey || !objects[this.state.selectedObjectKey]) {
+            this.state.selectedObjectKey = "";
+        }
         this.state.settings = {
             name: payload.name,
             priority: payload.priority,
@@ -983,21 +1116,25 @@ export class ReportEditor extends Component {
 
     setTitle(ev) {
         this.state.draftSpec.title = ev.target.value;
+        this.touchDraft();
     }
 
     setStyle(key, ev) {
         this.state.draftSpec.style[key] = ev.target.value;
+        this.touchDraft();
     }
 
     setFontSize(ev) {
         const value = Number(ev.target.value);
         if (!Number.isNaN(value)) {
             this.state.draftSpec.style.font_size = Math.max(8, Math.min(16, value));
+            this.touchDraft();
         }
     }
 
     setCompact(ev) {
         this.state.draftSpec.style.compact = Boolean(ev.target.checked);
+        this.touchDraft();
     }
 
     setSetting(key, ev) {
@@ -1022,9 +1159,11 @@ export class ReportEditor extends Component {
             return;
         }
         this.state.selectedSectionKey = sectionKey;
+        this.state.selectedObjectKey = "";
         this.state.explorerKey = `section:${sectionKey}`;
         this.state.activeTab = "sections";
         this.state.activeMenu = "seccion";
+        this.syncPosPreviewSelection();
     }
 
     onSectionToggle(sectionKey, ev) {
@@ -1043,6 +1182,15 @@ export class ReportEditor extends Component {
             );
             return;
         }
+        if (node.objectKey) {
+            this.state.selectedObjectKey = node.objectKey;
+            this.state.explorerKey = node.key;
+            this.state.activeMenu = "objeto";
+            this.syncPosPreviewSelection();
+            return;
+        }
+        this.state.selectedObjectKey = "";
+        this.syncPosPreviewSelection();
         if (node.sectionKey) {
             this.state.selectedSectionKey = node.sectionKey;
         }
@@ -1099,6 +1247,7 @@ export class ReportEditor extends Component {
             case "toggle-compact":
                 if (this.state.draftSpec && !this.state.template.client_side) {
                     this.state.draftSpec.style.compact = !this.state.draftSpec.style.compact;
+                    this.touchDraft();
                 }
                 break;
             case "toggle-explorer":
@@ -1122,8 +1271,299 @@ export class ReportEditor extends Component {
                 this.selectTab("sections");
                 this.state.activeMenu = "seccion";
                 break;
+            case "object-focus":
+                this.focusObjectText();
+                break;
+            case "object-toggle":
+                this.toggleSelectedObject();
+                break;
+            case "object-left":
+                this.nudgeSelectedObject(-4, 0);
+                break;
+            case "object-right":
+                this.nudgeSelectedObject(4, 0);
+                break;
+            case "object-up":
+                this.nudgeSelectedObject(0, -4);
+                break;
+            case "object-down":
+                this.nudgeSelectedObject(0, 4);
+                break;
+            case "object-reset":
+                this.resetSelectedObject();
+                break;
+            case "object-clear":
+                this.selectObject("");
+                break;
             default:
                 break;
+        }
+    }
+
+    selectObject(key) {
+        this.state.selectedObjectKey = key || "";
+        if (key) {
+            this.state.activeMenu = "objeto";
+            this.state.explorerKey = `object:${key}`;
+        } else {
+            this.state.explorerKey = "root";
+            if (this.state.activeMenu === "objeto") {
+                this.state.activeMenu =
+                    this.state.activeTab === "sections" && this.selectedSection
+                        ? "seccion"
+                        : "inicio";
+            }
+        }
+        this.syncPosPreviewSelection();
+    }
+
+    posObjectElement(key) {
+        const doc = this.posPreviewDoc;
+        if (!doc || !key) {
+            return null;
+        }
+        return doc.querySelector(`[data-atlas-object="${key}"]`);
+    }
+
+    applyObjectPreviewStyle(key) {
+        const obj = this.state.draftSpec && this.state.draftSpec.objects?.[key];
+        const el = this.posObjectElement(key);
+        if (!obj || !el) {
+            return;
+        }
+        el.textContent = obj.text || "";
+        if (!obj.visible) {
+            el.style.display = "none";
+            return;
+        }
+        el.style.display = "inline-block";
+        el.style.transform = `translate(${obj.offset_x || 0}px, ${obj.offset_y || 0}px)`;
+    }
+
+    syncPosPreviewSelection() {
+        const doc = this.posPreviewDoc;
+        if (!doc) {
+            return;
+        }
+        for (const el of doc.querySelectorAll("[data-atlas-object]")) {
+            el.classList.toggle(
+                "atlas-selected",
+                el.dataset.atlasObject === this.state.selectedObjectKey
+            );
+        }
+        for (const el of doc.querySelectorAll("[data-atlas-section]")) {
+            el.classList.toggle(
+                "atlas-section-selected",
+                el.dataset.atlasSection === this.state.selectedSectionKey
+            );
+        }
+    }
+
+    applyPosPreviewState() {
+        const objects = (this.state.draftSpec && this.state.draftSpec.objects) || {};
+        for (const key of Object.keys(objects)) {
+            this.applyObjectPreviewStyle(key);
+        }
+        this.syncPosPreviewSelection();
+    }
+
+    onPosPreviewLoad(ev) {
+        this.state.previewLoading = false;
+        this.state.previewError = "";
+        const iframe = ev.target;
+        const doc = iframe.contentDocument;
+        if (!doc) {
+            return;
+        }
+        this.posPreviewDoc = doc;
+        const style = doc.createElement("style");
+        style.id = "atlas-pos-editor-style";
+        style.textContent = `
+            [data-atlas-object] {
+                cursor: move;
+                border-radius: 2px;
+                transition: outline-color 0.12s ease, background-color 0.12s ease;
+            }
+            [data-atlas-object]:hover {
+                outline: 1px dashed rgba(15, 118, 110, 0.7);
+                outline-offset: 2px;
+            }
+            [data-atlas-object].atlas-selected {
+                outline: 2px solid #0f766e;
+                outline-offset: 2px;
+                background: rgba(15, 118, 110, 0.10);
+            }
+            [data-atlas-section] { cursor: pointer; }
+            [data-atlas-section]:hover { outline: 1px dashed rgba(113, 75, 103, 0.5); }
+            [data-atlas-section].atlas-section-selected {
+                outline: 2px solid rgba(113, 75, 103, 0.75);
+                outline-offset: 3px;
+            }
+        `;
+        doc.head.appendChild(style);
+        doc.addEventListener(
+            "mousedown",
+            (event) => {
+                const objectEl = event.target.closest?.("[data-atlas-object]");
+                if (objectEl) {
+                    event.preventDefault();
+                    const key = objectEl.dataset.atlasObject;
+                    this.selectObject(key);
+                    this.startPosObjectDrag(event, key);
+                    return;
+                }
+                const sectionEl = event.target.closest?.("[data-atlas-section]");
+                if (sectionEl) {
+                    event.preventDefault();
+                    this.selectSection(sectionEl.dataset.atlasSection);
+                    this.syncPosPreviewSelection();
+                }
+            },
+            true
+        );
+        doc.addEventListener(
+            "selectstart",
+            (event) => {
+                if (event.target.closest?.("[data-atlas-object], [data-atlas-section]")) {
+                    event.preventDefault();
+                }
+            },
+            true
+        );
+        doc.addEventListener(
+            "click",
+            (event) => {
+                if (event.target.closest?.("[data-atlas-object], [data-atlas-section]")) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                }
+            },
+            true
+        );
+        this.applyPosPreviewState();
+    }
+
+    startPosObjectDrag(event, key) {
+        if (event.button !== 0) {
+            return;
+        }
+        const doc = this.posPreviewDoc;
+        const obj = this.state.draftSpec && this.state.draftSpec.objects?.[key];
+        if (!doc || !obj) {
+            return;
+        }
+        const startX = event.clientX;
+        const startY = event.clientY;
+        const originX = obj.offset_x || 0;
+        const originY = obj.offset_y || 0;
+        let moved = false;
+        const onMove = (moveEvent) => {
+            const dx = Math.round(moveEvent.clientX - startX);
+            const dy = Math.round(moveEvent.clientY - startY);
+            if (!moved && Math.abs(dx) + Math.abs(dy) < 2) {
+                return;
+            }
+            moved = true;
+            obj.offset_x = Math.max(
+                -POS_OBJECT_OFFSET_LIMIT,
+                Math.min(POS_OBJECT_OFFSET_LIMIT, originX + dx)
+            );
+            obj.offset_y = Math.max(
+                -POS_OBJECT_OFFSET_LIMIT,
+                Math.min(POS_OBJECT_OFFSET_LIMIT, originY + dy)
+            );
+            this.touchDraft();
+            this.applyObjectPreviewStyle(key);
+        };
+        const onUp = () => {
+            doc.removeEventListener("mousemove", onMove);
+            doc.removeEventListener("mouseup", onUp);
+        };
+        doc.addEventListener("mousemove", onMove);
+        doc.addEventListener("mouseup", onUp);
+    }
+
+    onObjectTextInput(ev) {
+        const key = this.state.selectedObjectKey;
+        const obj = this.state.draftSpec && this.state.draftSpec.objects?.[key];
+        if (!obj) {
+            return;
+        }
+        obj.text = ev.target.value;
+        this.touchDraft();
+        this.applyObjectPreviewStyle(key);
+    }
+
+    onObjectOffsetInput(axis, ev) {
+        const obj = this.state.draftSpec && this.state.draftSpec.objects?.[this.state.selectedObjectKey];
+        if (!obj) {
+            return;
+        }
+        const value = Number(ev.target.value);
+        obj[axis] = Number.isNaN(value)
+            ? 0
+            : Math.max(-POS_OBJECT_OFFSET_LIMIT, Math.min(POS_OBJECT_OFFSET_LIMIT, Math.round(value)));
+        this.touchDraft();
+        this.applyObjectPreviewStyle(this.state.selectedObjectKey);
+    }
+
+    onObjectVisibleChange(ev) {
+        const obj = this.state.draftSpec && this.state.draftSpec.objects?.[this.state.selectedObjectKey];
+        if (!obj) {
+            return;
+        }
+        obj.visible = Boolean(ev.target.checked);
+        this.touchDraft();
+        this.applyObjectPreviewStyle(this.state.selectedObjectKey);
+    }
+
+    nudgeSelectedObject(dx, dy) {
+        const obj = this.state.draftSpec && this.state.draftSpec.objects?.[this.state.selectedObjectKey];
+        if (!obj) {
+            return;
+        }
+        obj.offset_x = Math.max(
+            -POS_OBJECT_OFFSET_LIMIT,
+            Math.min(POS_OBJECT_OFFSET_LIMIT, (obj.offset_x || 0) + dx)
+        );
+        obj.offset_y = Math.max(
+            -POS_OBJECT_OFFSET_LIMIT,
+            Math.min(POS_OBJECT_OFFSET_LIMIT, (obj.offset_y || 0) + dy)
+        );
+        this.touchDraft();
+        this.applyObjectPreviewStyle(this.state.selectedObjectKey);
+    }
+
+    toggleSelectedObject() {
+        const obj = this.state.draftSpec && this.state.draftSpec.objects?.[this.state.selectedObjectKey];
+        if (!obj) {
+            return;
+        }
+        obj.visible = !obj.visible;
+        this.touchDraft();
+        this.applyObjectPreviewStyle(this.state.selectedObjectKey);
+    }
+
+    resetSelectedObject() {
+        const key = this.state.selectedObjectKey;
+        const obj = this.state.draftSpec && this.state.draftSpec.objects?.[key];
+        const meta = POS_OBJECT_META[key];
+        if (!obj || !meta) {
+            return;
+        }
+        obj.text = meta.defaultText;
+        obj.visible = true;
+        obj.offset_x = 0;
+        obj.offset_y = 0;
+        this.touchDraft();
+        this.applyObjectPreviewStyle(key);
+    }
+
+    focusObjectText() {
+        const input = document.getElementById("atlas-object-text");
+        if (input) {
+            input.focus();
+            input.select();
         }
     }
 
@@ -1131,6 +1571,7 @@ export class ReportEditor extends Component {
         const section = this.state.draftSpec.sections.find((item) => item.key === sectionKey);
         if (section) {
             section.enabled = Boolean(ev.target.checked);
+            this.touchDraft();
         }
     }
 
@@ -1144,21 +1585,25 @@ export class ReportEditor extends Component {
         const [item] = copy.splice(index, 1);
         copy.splice(target, 0, item);
         this.state.draftSpec.sections = copy;
+        this.touchDraft();
     }
 
     setSectionOption(sectionKey, optionKey, value) {
         const section = this.state.draftSpec.sections.find((item) => item.key === sectionKey);
         if (section) {
             section.options[optionKey] = value;
+            this.touchDraft();
         }
     }
 
     setLabel(key, ev) {
         this.state.draftSpec.labels[key] = ev.target.value;
+        this.touchDraft();
     }
 
     resetLabel(key) {
         this.state.draftSpec.labels[key] = "";
+        this.touchDraft();
     }
 
     selectTab(tab) {

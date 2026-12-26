@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from odoo.exceptions import UserError
 from odoo.tests import HttpCase, tagged
 from odoo.tests.common import new_test_user
 
@@ -294,3 +295,173 @@ class TestAtlasReportUI(HttpCase):
         )
         self.assertTrue(theme)
         self.assertEqual(theme.state, "draft")
+
+    def test_pos_preview_label_selection_and_editing(self):
+        """Permite seleccionar, editar, mover y eliminar una etiqueta POS."""
+        if "pos.order" not in self.env:
+            self.skipTest("point_of_sale no está instalado en esta base.")
+        try:
+            profile = get_profile("pos.receipt")
+        except UserError:
+            self.skipTest("El puente atlas_report_studio_pos no está disponible.")
+        spec = profile.default_spec("receipt")
+        for section in spec["sections"]:
+            if section["key"] == "header":
+                section["enabled"] = True
+                section["options"]["title_text"] = "POS UI ATLAS"
+        template = (
+            self.env["atlas.report.template"]
+            .sudo()
+            .create(
+                {
+                    "name": "Ticket POS UI",
+                    "profile": "pos.receipt",
+                    "variant": "receipt",
+                    "company_id": self.env.company.id,
+                    "priority": 500,
+                    "spec": spec,
+                }
+            )
+        )
+        code = f"""
+            (async () => {{
+                {JS_HELPERS}
+                try {{
+                    const root = await waitFor(() => {{
+                        const alert = document.querySelector(".o_atlas_rs_alert");
+                        if (alert) {{
+                            throw new Error(alert.textContent.trim());
+                        }}
+                        const editor = document.querySelector(".o_atlas_report_studio");
+                        const frame = editor?.querySelector(".o_atlas_rs_pos_iframe");
+                        const doc = frame?.contentDocument;
+                        const label = doc?.querySelector('[data-atlas-object="receipt"]');
+                        return label ? editor : null;
+                    }}, "la vista previa POS no cargó sus etiquetas interactivas");
+                    const frame = root.querySelector(".o_atlas_rs_pos_iframe");
+                    const doc = frame.contentDocument;
+                    const label = doc.querySelector('[data-atlas-object="receipt"]');
+                    const rect = label.getBoundingClientRect();
+                    label.dispatchEvent(
+                        new MouseEvent("mousedown", {{
+                            bubbles: true,
+                            cancelable: true,
+                            button: 0,
+                            clientX: rect.left + 2,
+                            clientY: rect.top + 2,
+                        }})
+                    );
+                    doc.dispatchEvent(new MouseEvent("mouseup", {{ bubbles: true }}));
+                    const textInput = await waitFor(
+                        () => root.querySelector("#atlas-object-text"),
+                        "no se abrió el inspector de la etiqueta seleccionada"
+                    );
+                    if (textInput.value !== "Recibo") {{
+                        fail(`texto inicial inesperado: ${{textInput.value}}`);
+                    }}
+                    textInput.value = "COMPROBANTE UI";
+                    textInput.dispatchEvent(new Event("input", {{ bubbles: true }}));
+                    await waitFor(
+                        () =>
+                            doc.querySelector('[data-atlas-object="receipt"]').textContent ===
+                            "COMPROBANTE UI",
+                        "la edición de texto no se reflejó en la vista previa"
+                    );
+                    const objectTab = await waitFor(
+                        () =>
+                            [...root.querySelectorAll(".o_atlas_rs_menu_tab")].find((tab) =>
+                                tab.textContent.trim().startsWith("Etiqueta:")
+                            ),
+                        "no apareció la pestaña contextual de etiqueta"
+                    );
+                    objectTab.click();
+                    const rightButton = await waitFor(
+                        () =>
+                            [...root.querySelectorAll(".o_atlas_rs_ribbon_cmd")].find((button) =>
+                                button.textContent.includes("Derecha")
+                            ),
+                        "no aparecieron los comandos para mover la etiqueta"
+                    );
+                    rightButton.click();
+                    await waitFor(() => {{
+                        const style = doc.querySelector('[data-atlas-object="receipt"]').style;
+                        return style.transform.includes("4px");
+                    }}, "el comando Derecha no movió la etiqueta");
+                    const movedLabel = doc.querySelector('[data-atlas-object="receipt"]');
+                    const movedRect = movedLabel.getBoundingClientRect();
+                    movedLabel.dispatchEvent(
+                        new MouseEvent("mousedown", {{
+                            bubbles: true,
+                            cancelable: true,
+                            button: 0,
+                            clientX: movedRect.left + 2,
+                            clientY: movedRect.top + 2,
+                        }})
+                    );
+                    doc.dispatchEvent(
+                        new MouseEvent("mousemove", {{
+                            bubbles: true,
+                            clientX: movedRect.left + 12,
+                            clientY: movedRect.top + 7,
+                        }})
+                    );
+                    doc.dispatchEvent(new MouseEvent("mouseup", {{ bubbles: true }}));
+                    await waitFor(() => {{
+                        const style = doc.querySelector('[data-atlas-object="receipt"]').style;
+                        return style.transform.includes("14px") && style.transform.includes("5px");
+                    }}, "arrastrar la etiqueta no actualizó su posición");
+                    const removeButton = await waitFor(
+                        () =>
+                            [...root.querySelectorAll(".o_atlas_rs_ribbon_cmd")].find(
+                                (button) => button.textContent.trim() === "Eliminar"
+                            ),
+                        "no apareció el comando Eliminar"
+                    );
+                    removeButton.click();
+                    await waitFor(
+                        () =>
+                            doc.querySelector('[data-atlas-object="receipt"]').style.display ===
+                            "none",
+                        "Eliminar no ocultó la etiqueta"
+                    );
+                    const saveButton = await waitFor(() => {{
+                        const buttons = [
+                            ...root.querySelectorAll(".o_atlas_rs_topbar_actions button"),
+                        ];
+                        const button = buttons.find((item) =>
+                            item.textContent.includes("Guardar")
+                        );
+                        return button && !button.disabled ? button : null;
+                    }}, "Guardar no está disponible tras editar la etiqueta");
+                    saveButton.click();
+                    await waitFor(
+                        () => {{
+                            const buttons = [
+                                ...root.querySelectorAll(".o_atlas_rs_topbar_actions button"),
+                            ];
+                            const button = buttons.find((item) =>
+                                item.textContent.includes("Guardar")
+                            );
+                            return button && button.disabled;
+                        }},
+                        "no se guardaron los cambios de la etiqueta"
+                    );
+                    console.log("[ATLAS_REPORT_UI] OK");
+                }} catch (error) {{
+                    console.error(error.message || String(error));
+                }}
+            }})();
+        """
+        self.browser_js(
+            EDITOR_URL,
+            code,
+            login=self.designer.login,
+            timeout=180,
+            success_signal="[ATLAS_REPORT_UI] OK",
+        )
+        template.invalidate_recordset()
+        objects = template.spec["objects"]
+        self.assertEqual(objects["receipt"]["text"], "COMPROBANTE UI")
+        self.assertEqual(objects["receipt"]["offset_x"], 14)
+        self.assertEqual(objects["receipt"]["offset_y"], 5)
+        self.assertFalse(objects["receipt"]["visible"])

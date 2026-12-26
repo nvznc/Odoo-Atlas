@@ -5,7 +5,7 @@ Permite diseñar la presentación de facturas, notas de crédito, presupuestos,
 órdenes de venta, solicitudes de cotización y órdenes de compra con vista previa
 real, versionado, publicación y rollback, sin escribir QWeb ni código.
 
-- **Versión:** `19.0.1.10.0`
+- **Versión:** `19.0.1.11.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `web`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -134,6 +134,15 @@ con un **tema visual por CSS**:
 - **Centro:** vista previa HTML con un documento real de la compañía. El botón
   **PDF** abre la generación PDF con la vista de trabajo. Si la variante aún no
   tiene documentos, se muestra un aviso y no se permite publicar.
+- **Edición directa en la vista previa POS:** al hacer clic en una etiqueta del
+  ticket (Recibo, Fecha, Atendido por, Punto de venta, Producto, Importe,
+  Subtotal, Impuesto, Total, Cambio) se selecciona sin sombrear el texto y se
+  abre el inspector de la etiqueta. Desde la cinta contextual **Etiqueta:
+  <texto>** o desde el inspector se puede editar el texto, arrastrar la
+  etiqueta en la vista previa, moverla con los botones o con X/Y, ocultarla o
+  eliminarla, restablecerla y deseleccionarla. El explorador muestra el grupo
+  **Etiquetas del ticket** con cada etiqueta y su estado. Al hacer clic en la
+  cabecera o el pie de la vista previa se selecciona la sección correspondiente.
 - **Panel derecho:**
   - **Diseño:** nombre interno, prioridad, formato de papel, título, colores,
     tipografía, tamaño y tablas compactas.

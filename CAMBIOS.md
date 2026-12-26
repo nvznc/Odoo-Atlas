@@ -2902,3 +2902,112 @@ producción.
    específicas.
 4. Evolucionar el explorador a edición directa de campos insertables sobre la
    vista previa (arrastrar/soltar) manteniendo el contrato de datos validado.
+
+---
+
+## 36. Atlas Formatos: edición directa de etiquetas en la vista previa POS (2026-12-26)
+
+Se amplían `atlas_report_studio` a `19.0.1.11.0` y `atlas_report_studio_pos`
+a `19.0.1.2.0` para que las etiquetas del ticket POS no fiscal se puedan
+seleccionar, editar, mover, ocultar/eliminar y restablecer directamente desde
+la vista previa, sin que el navegador solo sombree el texto.
+
+### 36.1 Funcionalidad
+
+- **Modelo de objetos del ticket POS (`objects` en el spec):**
+  - diez etiquetas editables: `receipt`, `date`, `cashier`, `pos_config`,
+    `product`, `amount`, `subtotal`, `tax`, `total` y `change`;
+  - cada objeto guarda `text` (máx. 80), `visible`, `offset_x` y `offset_y`
+    (enteros entre -120 y 120 px);
+  - `PosReceiptProfile.normalize_spec` y `default_spec` validan y completan los
+    objetos; el payload POS incluye `objects` con texto, visibilidad, grupo,
+    etiqueta y `style` seguro.
+- **Vista previa interactiva:**
+  - las etiquetas del `pos_preview` llevan `data-atlas-object` y la cabecera/pie
+    `data-atlas-section`;
+  - al pulsar una etiqueta se evita la selección de texto, se marca con borde y
+    se abre el inspector **Etiqueta seleccionada**;
+  - se puede editar el texto en vivo, arrastrar la etiqueta dentro de la vista
+    previa, moverla con X/Y o con los botones Subir/Bajar/Izq./Der., ocultarla
+    o eliminarla con el check Visible y restablecerla;
+  - la cinta contextual **Etiqueta: <texto>** agrega comandos Editar texto,
+    Eliminar/Mostrar, Izquierda, Derecha, Arriba, Abajo, Restablecer y
+    Deseleccionar;
+  - el explorador agrega **Etiquetas del ticket** con cada etiqueta, su estado
+    Visible/Oculta y acceso directo a su edición;
+  - al hacer clic en la cabecera o el pie de la vista previa se selecciona la
+    sección correspondiente.
+- **Persistencia y recibo OWL real:**
+  - los cambios de objetos se guardan en el borrador, se versionan y se
+    publican con el formato;
+  - el editor marca cambios pendientes en mutaciones anidadas mediante
+    `draftRevision`, de modo que Guardar/Publicar se activan también al editar
+    objetos;
+  - el recibo OWL real aplica texto, visibilidad y desplazamiento a las
+    etiquetas **Subtotal**, **Total** y **Cambio**; el resto de etiquetas de la
+    maqueta de vista previa queda en el contrato `objects` ampliable;
+  - `receipt_layout.js` normaliza también objetos de layouts antiguos en caché y
+    mantiene el aislamiento del documento fiscal TFHKA.
+- **Selector de etiquetas del inspector:** panel de objeto con texto, X/Y,
+  casilla Visible, botones de movimiento y Restablecer; el panel de propiedades
+  conserva sus pestañas Diseño, Secciones, Textos y Catálogo.
+
+### 36.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `mrp`, `point_of_sale`,
+  `product_custom_margin`, `atlas_report_studio` y
+  `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **76 pruebas, 0 fallos, 0 errores** (65 del addon principal y 11 del puente
+  POS).
+- Nueva prueba POS de objetos: texto, desplazamiento, visibilidad, payload,
+  HTML de vista previa y rechazo de desplazamiento fuera de rango/texto
+  demasiado largo.
+- **3 pruebas de humo UI con Edge headless, 0 fallos**:
+  - editor, menús dinámicos, explorador y vista previa de presupuesto;
+  - creación de tema desde catálogo;
+  - nueva prueba POS que selecciona la etiqueta Recibo, edita su texto a
+    `COMPROBANTE UI`, mueve con el comando Derecha, arrastra la etiqueta,
+    elimina/oculta, guarda y verifica en la base que persisten texto,
+    `offset_x=14`, `offset_y=5` y `visible=False`.
+- Prueba de compilación SCSS, `node --check`, XML, Ruff y `compileall`: OK.
+- Despliegue local: módulos actualizados en la base `odoo`, assets regenerados,
+  servicio `odoo-server-19.0` reiniciado y verificación de que el CSS/JS
+  contienen las reglas y plantillas nuevas sin error CSS.
+
+### 36.3 Archivos modificados
+
+- `addons/atlas_report_studio/__manifest__.py`: versión `19.0.1.11.0`.
+- `addons/atlas_report_studio/static/src/editor/report_editor.js`: estado de
+  objeto, cinta contextual, inspector, interactividad de iframe, arrastre y
+  `draftRevision`.
+- `addons/atlas_report_studio/static/src/editor/report_editor.xml`: panel de
+  etiqueta seleccionada y atributos de carga de la vista previa POS.
+- `addons/atlas_report_studio/static/src/editor/report_editor.scss`: estilos
+  del panel de objeto.
+- `addons/atlas_report_studio/tests/test_ui.py`: tercera prueba UI de edición
+  directa de etiquetas POS.
+- `addons/atlas_report_studio_pos/__manifest__.py`: versión `19.0.1.2.0`.
+- `addons/atlas_report_studio_pos/services/pos_profile.py`: objetos, validación
+  y payload.
+- `addons/atlas_report_studio_pos/views/pos_preview_templates.xml`: etiquetas y
+  secciones interactivas.
+- `addons/atlas_report_studio_pos/static/src/pos/order_receipt_atlas.xml`:
+  etiquetas Subtotal/Total/Cambio enlazadas al layout.
+- `addons/atlas_report_studio_pos/static/src/pos/receipt_layout.js`: defaults y
+  normalización de objetos.
+- `addons/atlas_report_studio_pos/tests/test_pos_profile.py`: pruebas de
+  objetos y contrato OWL.
+- `addons/atlas_report_studio/README.md`,
+  `addons/atlas_report_studio_pos/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 36.4 Pendientes
+
+1. Llevar la edición directa de etiquetas al resto de etiquetas del cuerpo OWL
+   real (Ticket, Served by, etc.) cuando se aborde el renderer OWL completo.
+2. Renderer OWL propio para el cuerpo completo del ticket no fiscal con
+   pruebas conjuntas de `pos_bcv_multi_currency`, `pos_ve_fiscal` y
+   `pos_kitchen_direct_print`.
+3. WIP, tareas/proyecto o partes de horas.
+4. Variantes legales por localización con pruebas de regresión específicas.

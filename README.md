@@ -36,8 +36,8 @@ Repositorio del proyecto Odoo Atlas.
   versionado, publicación, rollback, auditoría y modo tema visual por CSS para
   reportes no certificados. Ver el
   [README del addon](addons/atlas_report_studio/README.md) y las secciones 24 a
-  35 de
-  [CAMBIOS.md](CAMBIOS.md#35-atlas-formatos-menú-dinámico-tipo-report-builder-y-corrección-css-del-editor-2026-12-26).
+  36 de
+  [CAMBIOS.md](CAMBIOS.md#36-atlas-formatos-edición-directa-de-etiquetas-en-la-vista-previa-pos-2026-12-26).
 - `atlas_report_studio_pos`: puente de Atlas Formatos con el Punto de Venta para
   el ticket POS no fiscal, con paridad visual de color, tipografía y tamaño en
   el recibo OWL, aislamiento fiscal, entrega del layout al POS y respaldo

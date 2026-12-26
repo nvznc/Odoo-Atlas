@@ -21,6 +21,19 @@ export const DEFAULT_RECEIPT_LAYOUT = Object.freeze({
     font_size: 10,
 });
 
+export const RECEIPT_OBJECT_DEFAULTS = Object.freeze({
+    receipt: { text: "Recibo" },
+    date: { text: "Fecha" },
+    cashier: { text: "Atendido por" },
+    pos_config: { text: "Punto de venta" },
+    product: { text: "Producto" },
+    amount: { text: "Importe" },
+    subtotal: { text: "Subtotal" },
+    tax: { text: "IVA 16%" },
+    total: { text: "Total" },
+    change: { text: "Cambio" },
+});
+
 const HEX_COLOR_RE = /^#[0-9a-f]{6}$/i;
 
 function safeColor(value, fallback) {
@@ -41,6 +54,39 @@ function safeFontSize(value) {
 
 function safeText(value) {
     return typeof value === "string" ? value : "";
+}
+
+function safeOffset(value) {
+    return Number.isInteger(value) && value >= -120 && value <= 120 ? value : 0;
+}
+
+function objectStyle(obj) {
+    if (!obj.visible) {
+        return "display: none;";
+    }
+    return `display: inline-block; transform: translate(${obj.offset_x}px, ${obj.offset_y}px);`;
+}
+
+/**
+ * Normaliza las etiquetas visuales del ticket para layouts antiguos o parciales.
+ *
+ * @param {Object|null} rawObjects
+ * @returns {Object}
+ */
+export function normalizeReceiptObjects(rawObjects) {
+    const source = rawObjects && typeof rawObjects === "object" ? rawObjects : {};
+    const objects = {};
+    for (const [key, defaults] of Object.entries(RECEIPT_OBJECT_DEFAULTS)) {
+        const entry = source[key] && typeof source[key] === "object" ? source[key] : {};
+        const obj = {
+            text: typeof entry.text === "string" ? entry.text.slice(0, 80) : defaults.text,
+            visible: entry.visible !== false,
+            offset_x: safeOffset(entry.offset_x),
+            offset_y: safeOffset(entry.offset_y),
+        };
+        objects[key] = { ...obj, style: objectStyle(obj) };
+    }
+    return objects;
 }
 
 /**
@@ -73,6 +119,7 @@ export function normalizeReceiptLayout(layout) {
         font_family: fontFamily,
         font_stack: RECEIPT_FONT_STACKS[fontFamily],
         font_size: safeFontSize(layout.font_size),
+        objects: normalizeReceiptObjects(layout.objects),
     };
 }
 

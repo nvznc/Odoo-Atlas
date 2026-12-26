@@ -48,7 +48,8 @@
                                   + '; font-family: ' + layout['font_stack']
                                   + '; font-size: ' + ('%s' % layout['font_size']) + 'pt'
                                   + '; color: ' + layout['text_color'] + ';'">
-                    <div class="pos-header center" t-if="layout['header_enabled']">
+                    <div class="pos-header center" t-if="layout['header_enabled']"
+                         data-atlas-section="header">
                         <div class="bold"
                              t-att-style="'color: ' + layout['accent_color'] + '; font-size: ' + ('%s' % (layout['font_size'] + 4)) + 'pt;'"
                              t-out="layout['title_text']"/>
@@ -63,27 +64,43 @@
                     <hr class="sep"/>
 
                     <div class="row small">
-                        <span>Recibo</span>
+                        <span data-atlas-object="receipt"
+                              t-att-style="layout['objects']['receipt']['style']"
+                              t-out="layout['objects']['receipt']['text']"/>
                         <span class="bold" t-out="sample['order_ref']"/>
                     </div>
                     <div class="row small">
-                        <span>Fecha</span>
+                        <span data-atlas-object="date"
+                              t-att-style="layout['objects']['date']['style']"
+                              t-out="layout['objects']['date']['text']"/>
                         <span t-out="sample['date']"/>
                     </div>
                     <div class="row small">
-                        <span>Atendido por</span>
+                        <span data-atlas-object="cashier"
+                              t-att-style="layout['objects']['cashier']['style']"
+                              t-out="layout['objects']['cashier']['text']"/>
                         <span t-out="sample['cashier']"/>
                     </div>
                     <div class="row small">
-                        <span>Punto de venta</span>
+                        <span data-atlas-object="pos_config"
+                              t-att-style="layout['objects']['pos_config']['style']"
+                              t-out="layout['objects']['pos_config']['text']"/>
                         <span t-out="sample['config_name']"/>
                     </div>
 
                     <table class="lines">
                         <thead>
                             <tr>
-                                <th>Producto</th>
-                                <th class="num">Importe</th>
+                                <th>
+                                    <span data-atlas-object="product"
+                                          t-att-style="layout['objects']['product']['style']"
+                                          t-out="layout['objects']['product']['text']"/>
+                                </th>
+                                <th class="num">
+                                    <span data-atlas-object="amount"
+                                          t-att-style="layout['objects']['amount']['style']"
+                                          t-out="layout['objects']['amount']['text']"/>
+                                </th>
                             </tr>
                         </thead>
                         <tbody>
@@ -100,16 +117,22 @@
                     </table>
 
                     <div class="row">
-                        <span>Subtotal</span>
+                        <span data-atlas-object="subtotal"
+                              t-att-style="layout['objects']['subtotal']['style']"
+                              t-out="layout['objects']['subtotal']['text']"/>
                         <span t-out="sample['subtotal']"/>
                     </div>
                     <div class="row">
-                        <span t-out="sample['tax_label']"/>
+                        <span data-atlas-object="tax"
+                              t-att-style="layout['objects']['tax']['style']"
+                              t-out="layout['objects']['tax']['text']"/>
                         <span t-out="sample['tax']"/>
                     </div>
                     <hr class="sep"/>
                     <div class="row total-row">
-                        <span>Total</span>
+                        <span data-atlas-object="total"
+                              t-att-style="layout['objects']['total']['style']"
+                              t-out="layout['objects']['total']['text']"/>
                         <span t-out="sample['total']"/>
                     </div>
                     <hr class="sep"/>
@@ -118,11 +141,14 @@
                         <span t-out="sample['payment_amount']"/>
                     </div>
                     <div class="row">
-                        <span>Cambio</span>
+                        <span data-atlas-object="change"
+                              t-att-style="layout['objects']['change']['style']"
+                              t-out="layout['objects']['change']['text']"/>
                         <span t-out="sample['change']"/>
                     </div>
 
-                    <div class="pos-footer" t-if="layout['footer_enabled']">
+                    <div class="pos-footer" t-if="layout['footer_enabled']"
+                         data-atlas-section="footer">
                         <t t-out="layout['footer_text']"/>
                     </div>
                     <div class="powered" t-if="layout['show_powered_by']">

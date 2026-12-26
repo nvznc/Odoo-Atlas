@@ -199,6 +199,11 @@ class TestAtlasReportPosProfile(AtlasReportCommon):
         self.assertEqual(payload["font_family"], "serif")
         self.assertEqual(payload["font_stack"], FONT_FAMILIES["serif"])
         self.assertEqual(payload["font_size"], 13)
+        self.assertEqual(payload["objects"]["receipt"]["text"], "Recibo")
+        self.assertEqual(
+            payload["objects"]["total"]["style"],
+            "display: inline-block; transform: translate(0px, 0px);",
+        )
         invalid = build_pos_client_payload(
             {
                 "style": {
@@ -254,16 +259,55 @@ class TestAtlasReportPosProfile(AtlasReportCommon):
             "title_text",
             "footer_text",
             "show_powered_by",
+            "objects.subtotal",
+            "objects.total",
+            "objects.change",
         ):
             self.assertIn(token, template)
         for forbidden in ("pos_ve_fiscal", "veFiscalOutput", "pos_bcv_multi_currency"):
             self.assertNotIn(forbidden, template)
         self.assertIn('order?.veFiscalOutput === "fiscal"', helper)
         self.assertIn("normalizeReceiptLayout", helper)
+        self.assertIn("normalizeReceiptObjects", helper)
         self.assertIn("RECEIPT_FONT_STACKS", helper)
+        self.assertIn("RECEIPT_OBJECT_DEFAULTS", helper)
         self.assertIn("resolveReceiptLayout", receipt_patch)
         self.assertNotIn("pos_ve_fiscal", helper)
         self.assertNotIn("pos_ve_fiscal", receipt_patch)
+
+    def test_pos_objects_are_editable_movable_and_hideable(self):
+        """Las etiquetas del ticket guardan texto, desplazamiento y visibilidad."""
+        spec = self._default_spec(PROFILE, VARIANT, "TICKET OBJETOS")
+        spec["objects"]["receipt"]["text"] = "COMPROBANTE"
+        spec["objects"]["total"]["offset_x"] = 12
+        spec["objects"]["total"]["offset_y"] = -6
+        spec["objects"]["date"]["visible"] = False
+        template = self._make_template(PROFILE, VARIANT, spec=spec)
+        template.action_publish()
+        config = self._make_pos_config()
+        layout = config.get_atlas_receipt_layout()
+        objects = layout["objects"]
+        self.assertEqual(objects["receipt"]["text"], "COMPROBANTE")
+        self.assertEqual(objects["total"]["offset_x"], 12)
+        self.assertEqual(objects["total"]["offset_y"], -6)
+        self.assertIn("translate(12px, -6px)", objects["total"]["style"])
+        self.assertFalse(objects["date"]["visible"])
+        self.assertEqual(objects["date"]["style"], "display: none;")
+        html = template.get_visual_preview_html()
+        self.assertIn('data-atlas-object="receipt"', html)
+        self.assertIn("COMPROBANTE", html)
+        self.assertIn("translate(12px, -6px)", html)
+        self.assertIn('data-atlas-object="date"', html)
+        self.assertIn("display: none;", html)
+        draft = self._make_pos_template()
+        invalid = self._default_spec(PROFILE, VARIANT)
+        invalid["objects"]["receipt"]["offset_x"] = 121
+        with self.assertRaises(ValidationError):
+            draft.editor_save(invalid)
+        invalid = self._default_spec(PROFILE, VARIANT)
+        invalid["objects"]["receipt"]["text"] = "X" * 81
+        with self.assertRaises(ValidationError):
+            draft.editor_save(invalid)
 
     def test_pos_spec_validation_and_disabled_sections(self):
         """Límites de texto, secciones deshabilitadas y opciones por defecto."""

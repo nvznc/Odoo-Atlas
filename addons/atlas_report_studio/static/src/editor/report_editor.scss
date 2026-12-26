@@ -1078,4 +1078,52 @@
         border-color: var(--atlas-rs-primary);
         box-shadow: 0 0 0 1px rgba(113, 75, 103, 0.16);
     }
+
+    .o_atlas_rs_object_panel {
+        flex: 0 0 auto;
+        border-bottom: 1px solid var(--atlas-rs-border);
+        background: var(--atlas-rs-bg);
+    }
+
+    .o_atlas_rs_object_head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 12px 6px;
+    }
+
+    .o_atlas_rs_object_kicker {
+        color: var(--atlas-rs-muted);
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+    }
+
+    .o_atlas_rs_object_title {
+        font-size: 13px;
+        font-weight: 700;
+    }
+
+    .o_atlas_rs_object_body {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 8px 12px 12px;
+
+        .o_atlas_rs_field {
+            margin-bottom: 0;
+        }
+
+        .o_atlas_rs_help {
+            margin-bottom: 0;
+        }
+    }
+
+    .o_atlas_rs_object_actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+    }
 }

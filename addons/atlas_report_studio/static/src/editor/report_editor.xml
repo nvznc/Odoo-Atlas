@@ -225,7 +225,8 @@
                             <t t-if="state.template.client_side">
                                 <iframe class="o_atlas_rs_iframe o_atlas_rs_pos_iframe"
                                         title="Vista previa del ticket POS"
-                                        t-att-srcdoc="state.posPreviewHtml"/>
+                                        t-att-srcdoc="state.posPreviewHtml"
+                                        t-on-load="onPosPreviewLoad"/>
                             </t>
                             <t t-elif="state.recordId">
                                 <iframe class="o_atlas_rs_iframe" title="Vista previa del documento"
@@ -248,6 +249,70 @@
                 </main>
 
                 <aside class="o_atlas_rs_props" t-if="state.template and state.showInspector">
+                    <div class="o_atlas_rs_object_panel" t-if="selectedObject">
+                        <div class="o_atlas_rs_object_head">
+                            <div>
+                                <div class="o_atlas_rs_object_kicker" t-out="selectedObject.group"/>
+                                <div class="o_atlas_rs_object_title" t-out="selectedObject.label"/>
+                            </div>
+                            <button type="button" class="o_atlas_rs_icon_btn" title="Deseleccionar"
+                                    t-on-click="() => this.selectObject('')">
+                                <i class="fa fa-times"/>
+                            </button>
+                        </div>
+                        <div class="o_atlas_rs_object_body">
+                            <label class="o_atlas_rs_field">
+                                <span>Texto de la etiqueta</span>
+                                <input id="atlas-object-text" class="o_input" type="text" maxlength="80"
+                                       t-att-value="selectedObject.text" t-on-input="onObjectTextInput"/>
+                            </label>
+                            <div class="o_atlas_rs_field_row">
+                                <label class="o_atlas_rs_field">
+                                    <span>Mover X (px)</span>
+                                    <input class="o_input" type="number" min="-120" max="120"
+                                           t-att-value="selectedObject.offset_x"
+                                           t-on-input="(ev) => this.onObjectOffsetInput('offset_x', ev)"/>
+                                </label>
+                                <label class="o_atlas_rs_field">
+                                    <span>Mover Y (px)</span>
+                                    <input class="o_input" type="number" min="-120" max="120"
+                                           t-att-value="selectedObject.offset_y"
+                                           t-on-input="(ev) => this.onObjectOffsetInput('offset_y', ev)"/>
+                                </label>
+                            </div>
+                            <label class="o_atlas_rs_check">
+                                <input type="checkbox" t-att-checked="selectedObject.visible"
+                                       t-on-change="onObjectVisibleChange"/>
+                                <span>Visible en el ticket</span>
+                            </label>
+                            <div class="o_atlas_rs_object_actions">
+                                <button type="button" class="o_atlas_rs_btn o_atlas_rs_btn_small"
+                                        t-on-click="() => this.nudgeSelectedObject(0, -4)">
+                                    <i class="fa fa-arrow-up"/> Subir
+                                </button>
+                                <button type="button" class="o_atlas_rs_btn o_atlas_rs_btn_small"
+                                        t-on-click="() => this.nudgeSelectedObject(0, 4)">
+                                    <i class="fa fa-arrow-down"/> Bajar
+                                </button>
+                                <button type="button" class="o_atlas_rs_btn o_atlas_rs_btn_small"
+                                        t-on-click="() => this.nudgeSelectedObject(-4, 0)">
+                                    <i class="fa fa-arrow-left"/> Izq.
+                                </button>
+                                <button type="button" class="o_atlas_rs_btn o_atlas_rs_btn_small"
+                                        t-on-click="() => this.nudgeSelectedObject(4, 0)">
+                                    <i class="fa fa-arrow-right"/> Der.
+                                </button>
+                                <button type="button" class="o_atlas_rs_btn o_atlas_rs_btn_small"
+                                        t-on-click="resetSelectedObject">
+                                    <i class="fa fa-undo"/> Restablecer
+                                </button>
+                            </div>
+                            <p class="o_atlas_rs_help">
+                                Arrastre la etiqueta en la vista previa o ajuste su texto,
+                                posición y visibilidad. Guarde para conservar los cambios.
+                            </p>
+                        </div>
+                    </div>
                     <div class="o_atlas_rs_tabs">
                         <button type="button" t-att-class="state.activeTab === 'design' ? 'o_atlas_rs_tab o_atlas_rs_tab_active' : 'o_atlas_rs_tab'"
                                 t-on-click="() => this.selectTab('design')">Diseño</button>

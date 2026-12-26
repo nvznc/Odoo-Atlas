@@ -25,5 +25,20 @@
         <xpath expr="//div[hasclass('footer-powered-by')]" position="attributes">
             <attribute name="t-if">not (this.atlasReceiptLayout and not this.atlasReceiptLayout.show_powered_by)</attribute>
         </xpath>
+        <xpath expr="//span[hasclass('text-nowrap')]" position="replace">
+            <span class="text-nowrap mw-100"
+                  t-att-style="this.atlasReceiptLayout ? this.atlasReceiptLayout.objects.subtotal.style : ''"
+                  t-out="this.atlasReceiptLayout ? this.atlasReceiptLayout.objects.subtotal.text : 'Subtotal'"/>
+        </xpath>
+        <xpath expr="//span[hasclass('label-total')]" position="replace">
+            <span class="label-total"
+                  t-att-style="this.atlasReceiptLayout ? this.atlasReceiptLayout.objects.total.style : ''"
+                  t-out="this.atlasReceiptLayout ? this.atlasReceiptLayout.objects.total.text : 'Total'"/>
+        </xpath>
+        <xpath expr="//span[hasclass('label-change')]" position="replace">
+            <span class="label-change"
+                  t-att-style="this.atlasReceiptLayout ? this.atlasReceiptLayout.objects.change.style : ''"
+                  t-out="this.atlasReceiptLayout ? this.atlasReceiptLayout.objects.change.text : 'Change'"/>
+        </xpath>
     </t>
 </templates>

@@ -11,8 +11,140 @@ from odoo.addons.atlas_report_studio.services.profiles import (
     ReportProfile,
     register_profile,
 )
+from odoo.exceptions import ValidationError
 
 HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+POS_RECEIPT_OBJECTS = (
+    {
+        "key": "receipt",
+        "label": "Recibo",
+        "group": "Información",
+        "default": "Recibo",
+        "sample_key": "order_ref",
+    },
+    {
+        "key": "date",
+        "label": "Fecha",
+        "group": "Información",
+        "default": "Fecha",
+        "sample_key": "date",
+    },
+    {
+        "key": "cashier",
+        "label": "Atendido por",
+        "group": "Información",
+        "default": "Atendido por",
+        "sample_key": "cashier",
+    },
+    {
+        "key": "pos_config",
+        "label": "Punto de venta",
+        "group": "Información",
+        "default": "Punto de venta",
+        "sample_key": "config_name",
+    },
+    {
+        "key": "product",
+        "label": "Producto",
+        "group": "Detalle de productos",
+        "default": "Producto",
+        "sample_key": "",
+    },
+    {
+        "key": "amount",
+        "label": "Importe",
+        "group": "Detalle de productos",
+        "default": "Importe",
+        "sample_key": "",
+    },
+    {
+        "key": "subtotal",
+        "label": "Subtotal",
+        "group": "Totales",
+        "default": "Subtotal",
+        "sample_key": "subtotal",
+    },
+    {
+        "key": "tax",
+        "label": "Impuesto",
+        "group": "Totales",
+        "default": "IVA 16%",
+        "sample_key": "tax_label",
+    },
+    {
+        "key": "total",
+        "label": "Total",
+        "group": "Totales",
+        "default": "Total",
+        "sample_key": "total",
+    },
+    {
+        "key": "change",
+        "label": "Cambio",
+        "group": "Pagos",
+        "default": "Cambio",
+        "sample_key": "change",
+    },
+)
+POS_RECEIPT_OBJECT_MAP = {item["key"]: item for item in POS_RECEIPT_OBJECTS}
+POS_OBJECT_TEXT_MAX = 80
+POS_OBJECT_OFFSET_LIMIT = 120
+
+
+def _normalize_pos_objects(raw: Any) -> dict[str, dict[str, Any]]:
+    """Valida las etiquetas visuales del ticket POS y sus desplazamientos."""
+    if raw is None:
+        raw = {}
+    if not isinstance(raw, dict):
+        raise ValidationError("Los objetos del ticket POS deben ser un objeto.")
+    objects: dict[str, dict[str, Any]] = {}
+    for meta in POS_RECEIPT_OBJECTS:
+        key = meta["key"]
+        entry = raw.get(key) or {}
+        if not isinstance(entry, dict):
+            raise ValidationError(f"El objeto {key!r} del ticket POS debe ser un objeto.")
+        text = entry.get("text", meta["default"])
+        if not isinstance(text, str):
+            raise ValidationError(f"El texto del objeto {key!r} debe ser texto.")
+        text = text.strip()
+        if len(text) > POS_OBJECT_TEXT_MAX:
+            raise ValidationError(
+                f"El texto del objeto {key!r} supera el máximo de {POS_OBJECT_TEXT_MAX} caracteres."
+            )
+        visible = entry.get("visible", True)
+        if not isinstance(visible, bool):
+            raise ValidationError(f"La visibilidad del objeto {key!r} debe ser booleana.")
+        offsets: dict[str, int] = {}
+        for axis in ("offset_x", "offset_y"):
+            value = entry.get(axis, 0)
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, int)
+                or not -POS_OBJECT_OFFSET_LIMIT <= value <= POS_OBJECT_OFFSET_LIMIT
+            ):
+                raise ValidationError(
+                    f"El desplazamiento {axis!r} del objeto {key!r} debe ser un entero entre "
+                    f"-{POS_OBJECT_OFFSET_LIMIT} y {POS_OBJECT_OFFSET_LIMIT}."
+                )
+            offsets[axis] = value
+        objects[key] = {
+            "text": text,
+            "visible": visible,
+            "offset_x": offsets["offset_x"],
+            "offset_y": offsets["offset_y"],
+        }
+    return objects
+
+
+def _pos_object_style(obj: dict[str, Any]) -> str:
+    """Devuelve el estilo seguro de un objeto para la vista previa."""
+    if not obj.get("visible", True):
+        return "display: none;"
+    return (
+        "display: inline-block; transform: translate("
+        f"{int(obj.get('offset_x', 0))}px, {int(obj.get('offset_y', 0))}px);"
+    )
 
 
 def _safe_color(value: Any, fallback: str) -> str:
@@ -53,6 +185,19 @@ def build_pos_client_payload(spec: dict[str, Any]) -> dict[str, Any]:
     subtitle_text = (header_options.get("subtitle_text") or "").strip()
     footer_text = (footer_options.get("footer_text") or "").strip()
     font_family = _safe_font_family(style.get("font_family"))
+    objects_raw = spec.get("objects") if isinstance(spec.get("objects"), dict) else {}
+    objects = _normalize_pos_objects(objects_raw)
+    payload_objects = {}
+    for key, obj in objects.items():
+        meta = POS_RECEIPT_OBJECT_MAP[key]
+        payload_objects[key] = {
+            **obj,
+            "key": key,
+            "label": meta["label"],
+            "group": meta["group"],
+            "sample_key": meta["sample_key"],
+            "style": _pos_object_style(obj),
+        }
     return {
         "enabled": True,
         "header_enabled": bool(header_enabled and (title_text or subtitle_text)),
@@ -66,6 +211,7 @@ def build_pos_client_payload(spec: dict[str, Any]) -> dict[str, Any]:
         "font_family": font_family,
         "font_stack": FONT_FAMILIES[font_family],
         "font_size": _safe_font_size(style.get("font_size")),
+        "objects": payload_objects,
     }
 
 
@@ -81,6 +227,21 @@ class PosReceiptProfile(ReportProfile):
     labels: dict[str, tuple[str, str]] = {}
     client_side = True
     include_custom_section = False
+
+    def default_spec(self, variant_code: str) -> dict[str, Any]:
+        """Incluye los objetos visuales por defecto del ticket POS."""
+        spec = super().default_spec(variant_code)
+        spec["objects"] = _normalize_pos_objects({})
+        return spec
+
+    def normalize_spec(self, raw: Any) -> dict[str, Any]:
+        """Normaliza y valida también las etiquetas visuales del ticket POS."""
+        normalized = super().normalize_spec(raw)
+        normalized["objects"] = _normalize_pos_objects(
+            raw.get("objects") if isinstance(raw, dict) else None
+        )
+        return normalized
+
     sections = (
         {
             "key": "header",
