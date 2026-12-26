@@ -2305,3 +2305,76 @@ presente en la instalación principal de producción.
    específicas.
 4. El perfil de orden de fabricación no incluye el desglose jerárquico de BoM
    Overview, etiquetas ZPL ni el reporte MO Overview.
+
+---
+
+## 29. Atlas Formatos: órdenes de trabajo (2026-12-25)
+
+Se amplía `atlas_report_studio` a la versión `19.0.1.5.0` con el perfil
+certificado de órdenes de trabajo de Fabricación (`mrp.workorder`).
+
+### 29.1 Funcionalidad
+
+- **`mrp.workorder` — Órdenes de trabajo (Fabricación):**
+  - variante `workorder` sobre `mrp.report_mrp_workorder`;
+  - secciones: cabecera, datos de la operación, producto y cantidad,
+    duraciones, código de barras y componentes;
+  - datos de la operación: orden de fabricación, centro de trabajo, responsable
+    y estado;
+  - producto, descripción de variantes de la orden de fabricación y cantidad a
+    producir con su unidad de medida;
+  - duraciones: duración esperada, duración real, inicio y fin;
+  - código de barras de la orden de fabricación;
+  - componentes desde `move_raw_ids` de la orden de trabajo o, si están vacíos,
+    desde la orden de fabricación; muestra por consumir y consumido cuando la
+    operación está en progreso o terminada, con SKU opcional;
+  - secciones activables, etiquetas, estilos y texto adicional.
+- El perfil usa el ciclo completo existente: vista previa con orden de trabajo
+  real, PDF de trabajo, publicación con render de prueba, versiones inmutables,
+  rollback, prioridad, archivo, duplicado, auditoría y aislamiento por compañía.
+- El catálogo lo muestra como certificado y deja de ofrecer modo tema para
+  `mrp.report_mrp_workorder`.
+- Las pruebas de órdenes de trabajo se omiten automáticamente si `mrp` no está
+  instalado.
+
+### 29.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `mrp`, `point_of_sale`,
+  `product_custom_margin`, `atlas_report_studio` y `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **67 pruebas, 0 fallos, 0 errores** (60 del addon principal y 7 del puente
+  POS).
+- Nueva prueba de orden de trabajo: centro de trabajo, operación y lista de
+  materiales con operación, orden confirmada, publicación, render con operación,
+  orden de fabricación, centro, producto, duraciones, código de barras y
+  componentes; segundo formato prioritario con código de barras y duraciones
+  desactivados, SKU oculto y texto adicional.
+- Pruebas de humo UI con Edge headless (etiqueta `atlas_report_ui`, excluida
+  del CI estándar): **2 pruebas, 0 fallos**.
+- Ruff check, Ruff format check, `node --check`, parseo XML y `compileall`: OK.
+- CI de GitHub: workflow existente con `mrp` ejecuta las pruebas nuevas.
+
+### 29.3 Archivos modificados
+
+- `addons/atlas_report_studio/__manifest__.py`: versión `19.0.1.5.0`.
+- `addons/atlas_report_studio/services/profiles.py`: perfil
+  `MrpWorkorderProfile` y registro.
+- `addons/atlas_report_studio/tests/test_operation_profiles.py`: caso de orden
+  de trabajo y catálogo.
+- `addons/atlas_report_studio/tests/test_compiler.py`: variante de orden de
+  trabajo en compilación por defecto.
+- `addons/atlas_report_studio/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 29.4 Pendientes
+
+1. Evaluar perfiles certificados para otros documentos de módulos instalados en
+   producción: detalle de ventas POS, resumen MO, recepción, tareas/proyecto o
+   partes de horas.
+2. Evaluar un renderer OWL propio para rediseño completo del ticket POS,
+   coordinado con `pos_bcv_multi_currency`, `pos_ve_fiscal` y los demás addons
+   que heredan `point_of_sale.OrderReceipt`.
+3. Certificar variantes legales por localización con pruebas de regresión
+   específicas.
+4. Las órdenes de trabajo no incluyen el desglose jerárquico de BoM Overview,
+   etiquetas ZPL ni el reporte MO Overview.

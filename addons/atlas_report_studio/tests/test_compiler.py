@@ -25,6 +25,7 @@ class TestAtlasReportCompiler(TransactionCase):
             ("account.payment", ["inbound", "outbound"]),
             ("account.statement", ["bank", "cash"]),
             ("mrp.production", ["manufacturing"]),
+            ("mrp.workorder", ["workorder"]),
         ]
         for profile_code, variants in cases:
             profile = get_profile(profile_code)

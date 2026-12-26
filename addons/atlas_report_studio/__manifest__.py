@@ -1,6 +1,6 @@
 {
     "name": "Atlas Formatos",
-    "version": "19.0.1.4.0",
+    "version": "19.0.1.5.0",
     "category": "Productivity",
     "summary": "Editor visual y seguro de formatos documentales para Odoo 19 Community",
     "description": """

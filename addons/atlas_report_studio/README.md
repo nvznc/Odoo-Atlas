@@ -5,7 +5,7 @@ Permite diseñar la presentación de facturas, notas de crédito, presupuestos,
 órdenes de venta, solicitudes de cotización y órdenes de compra con vista previa
 real, versionado, publicación y rollback, sin escribir QWeb ni código.
 
-- **Versión:** `19.0.1.4.0`
+- **Versión:** `19.0.1.5.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `web`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -56,6 +56,7 @@ instalado. El perfil de ticket POS se instala con el addon puente
 | `account.payment` | Recibo de pago (cobro), recibo de pago (egreso) | `account.report_payment_receipt` | Importe destacado, método, diario, concepto y facturas conciliadas |
 | `account.statement` | Estado de cuenta bancario, estado de cuenta de caja | `account.report_statement` | Diario, cuenta, saldos inicial/final y movimientos con importe y contraparte |
 | `mrp.production` | Orden de fabricación | `mrp.report_mrporder` | Producto y cantidades, código de barras, componentes por consumir/consumidos y operaciones con duraciones |
+| `mrp.workorder` | Orden de trabajo | `mrp.report_mrp_workorder` | Operación, orden de fabricación, centro de trabajo, producto, duraciones, código de barras de la orden y componentes |
 | `pos.receipt` | Ticket POS no fiscal | Componente OWL `point_of_sale.OrderReceipt` | Se instala con `atlas_report_studio_pos`; ver su README |
 | `theme.generic` | Tema visual por CSS | Cualquier reporte documental no certificado y elegible | Conserva intacta la plantilla QWeb original y todas sus herencias |
 
@@ -180,7 +181,7 @@ La suite se ejecuta en CI con `account`, `sale_management`, `purchase_stock`,
   entrega validada con lote/serie, opciones de columnas, picking operations,
   comprobante de devolución con código de barras, recibos de cobro/egreso y
   estados de cuenta bancarios con saldos y movimientos y órdenes de
-  fabricación con componentes y operaciones;
+  fabricación y órdenes de trabajo con componentes y operaciones;
 - perfil POS: especificación, entrega al POS, prioridad, archivo y vista previa.
 
 La prueba `TestAtlasReportUI` (etiqueta `atlas_report_ui`) abre el editor en un
@@ -218,8 +219,8 @@ resto de Odoo.
 - El modo tema inyecta CSS en el HTML final; si un reporte de terceros no
   envuelve su salida en un documento HTML con `<head>`, el estilo se antepone al
   contenido y puede no aplicarse.
-- El perfil de orden de fabricación muestra los componentes y las operaciones
-  registradas; no incluye el desglose jerárquico de lista de materiales (BoM
+- Los perfiles de fabricación muestran los componentes y las operaciones
+  registradas; no incluyen el desglose jerárquico de lista de materiales (BoM
   Overview), etiquetas ZPL ni el reporte de resumen MO.
 - Los formatos certificados no reproducen todas las variantes de localización
   de Odoo; si necesita una variante legal específica de país, debe certificarse

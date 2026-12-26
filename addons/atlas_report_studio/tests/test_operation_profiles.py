@@ -223,6 +223,100 @@ class TestAtlasReportOperations(AtlasReportCommon):
         self.assertIn("Incluya la factura original en el paquete.", html)
         self.assertNotIn('class="atlas-barcode"', html)
 
+    def _make_workorder(self):
+        """Crea una orden de fabricación con operación y devuelve su orden de trabajo."""
+        if "mrp.workorder" not in self.env:
+            self.skipTest("mrp no está instalado en esta base.")
+        finished = (
+            self.env["product.product"]
+            .sudo()
+            .create(
+                {
+                    "name": "Silla Atlas",
+                    "type": "consu",
+                    "is_storable": True,
+                    "default_code": "SILLA-ATLAS",
+                }
+            )
+        )
+        workcenter = self.env["mrp.workcenter"].sudo().create({"name": "Centro Atlas"})
+        bom = (
+            self.env["mrp.bom"]
+            .sudo()
+            .create(
+                {
+                    "product_tmpl_id": finished.product_tmpl_id.id,
+                    "product_qty": 1.0,
+                    "bom_line_ids": [
+                        (
+                            0,
+                            0,
+                            {
+                                "product_id": self.stock_product.id,
+                                "product_qty": 4.0,
+                            },
+                        )
+                    ],
+                }
+            )
+        )
+        self.env["mrp.routing.workcenter"].sudo().create(
+            {
+                "name": "Ensamble Atlas",
+                "workcenter_id": workcenter.id,
+                "time_cycle_manual": 25.0,
+                "bom_id": bom.id,
+            }
+        )
+        production = (
+            self.env["mrp.production"]
+            .sudo()
+            .create(
+                {
+                    "product_id": finished.id,
+                    "product_qty": 2.0,
+                    "bom_id": bom.id,
+                    "origin": "SO-WO-ATLAS",
+                }
+            )
+        )
+        production.action_confirm()
+        return production.workorder_ids[:1]
+
+    def test_mrp_workorder_profile_and_options(self):
+        """La orden de trabajo muestra operación, producto, duraciones y componentes."""
+        workorder = self._make_workorder()
+        self.assertTrue(workorder)
+        template = self._make_template("mrp.workorder", "workorder", title="ORDEN TRABAJO ATLAS")
+        template.action_publish(test_res_id=workorder.id)
+        html = self._render_html("mrp.action_report_workorder", workorder)
+        self.assertIn("ORDEN TRABAJO ATLAS", html)
+        self.assertIn(workorder.name, html)
+        self.assertIn(workorder.production_id.name, html)
+        self.assertIn("Centro Atlas", html)
+        self.assertIn("Silla Atlas", html)
+        self.assertIn("Duración esperada (min)", html)
+        self.assertIn("Producto Almacén Atlas", html)
+        self.assertIn("ATLAS-ALM", html)
+        self.assertIn('class="atlas-barcode"', html)
+        spec = self._default_spec("mrp.workorder", "workorder", "TRABAJO SIMPLE")
+        for section in spec["sections"]:
+            if section["key"] in ("barcode", "durations"):
+                section["enabled"] = False
+            elif section["key"] == "components":
+                section["options"]["show_sku"] = False
+            elif section["key"] == "custom":
+                section["enabled"] = True
+                section["options"]["text"] = "Operación verificada por calidad."
+        simple = self._make_template("mrp.workorder", "workorder", spec=spec, priority=50)
+        simple.action_publish(test_res_id=workorder.id)
+        html = self._render_html("mrp.action_report_workorder", workorder)
+        self.assertIn("TRABAJO SIMPLE", html)
+        self.assertIn("Operación verificada por calidad.", html)
+        self.assertNotIn('class="atlas-barcode"', html)
+        self.assertNotIn("Duración esperada (min)", html)
+        self.assertNotIn("ATLAS-ALM", html)
+
     def _make_production(self):
         """Crea una orden de fabricación confirmada con un componente."""
         if "mrp.production" not in self.env:
@@ -335,3 +429,8 @@ class TestAtlasReportOperations(AtlasReportCommon):
             mrp_item = catalog["mrp.report_mrporder"]
             self.assertTrue(mrp_item["certified"])
             self.assertFalse(mrp_item["theme_available"])
+        if "mrp.workorder" in self.env:
+            self.assertIn("mrp.workorder", codes)
+            workorder_item = catalog["mrp.report_mrp_workorder"]
+            self.assertTrue(workorder_item["certified"])
+            self.assertFalse(workorder_item["theme_available"])
