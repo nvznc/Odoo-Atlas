@@ -882,13 +882,20 @@ class AtlasReportTemplate(models.Model):
         if not selected and templates:
             selected = templates[:1]
         catalog = []
+        certified_sources = [
+            source
+            for available in available_profiles(self.env)
+            for source in available.source_report_names
+        ]
         reports = (
             self.env["ir.actions.report"]
             .sudo()
             .search(
                 [
                     ("report_type", "in", ["qweb-pdf", "qweb-html"]),
+                    "|",
                     ("binding_model_id", "!=", False),
+                    ("report_name", "in", certified_sources),
                 ],
                 order="name, id",
             )

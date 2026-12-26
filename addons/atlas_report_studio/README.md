@@ -5,7 +5,7 @@ Permite diseñar la presentación de facturas, notas de crédito, presupuestos,
 órdenes de venta, solicitudes de cotización y órdenes de compra con vista previa
 real, versionado, publicación y rollback, sin escribir QWeb ni código.
 
-- **Versión:** `19.0.1.8.0`
+- **Versión:** `19.0.1.9.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `web`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -60,6 +60,7 @@ instalado. El perfil de ticket POS se instala con el addon puente
 | `mrp.production` | Orden de fabricación | `mrp.report_mrporder` | Producto y cantidades, código de barras, componentes por consumir/consumidos y operaciones con duraciones |
 | `mrp.workorder` | Orden de trabajo | `mrp.report_mrp_workorder` | Operación, orden de fabricación, centro de trabajo, producto, duraciones, código de barras de la orden y componentes |
 | `mrp.bom` | Lista de materiales (BoM Overview) | `mrp.report_bom_structure` | Datos calculados; cabecera, resumen de LdM y líneas planas de componentes, operaciones y subproductos con nivel, cantidad, UdM, costo y disponibilidad |
+| `mrp.mo_overview` | Resumen de fabricación (MO Overview) | `mrp.report_mo_overview` | Datos calculados; cabecera, costos MO/LdM/reales, componentes, operaciones, subproductos y desglose de costos |
 | `pos.receipt` | Ticket POS no fiscal | Componente OWL `point_of_sale.OrderReceipt` | Se instala con `atlas_report_studio_pos`; ver su README |
 | `theme.generic` | Tema visual por CSS | Cualquier reporte documental no certificado y elegible | Conserva intacta la plantilla QWeb original y todas sus herencias |
 
@@ -69,9 +70,10 @@ ordenar, activar o desactivar secciones de ese contrato y editar textos y
 estilos validados.
 
 Los perfiles `multi_doc` (conteo de inventario) reciben todos los documentos en
-una sola página. Los perfiles `context_data` (detalle de ventas POS y lista de
-materiales BoM Overview) consumen las claves calculadas por el modelo de
-reporte original en lugar de iterar registros. Para ellos el despachador expone
+una sola página. Los perfiles `context_data` (detalle de ventas POS, lista de
+materiales BoM Overview y resumen de fabricación MO Overview) consumen las
+claves calculadas por el modelo de reporte original en lugar de iterar
+registros. Para ellos el despachador expone
 la lista calculada en `atlas_docs` (además de las claves de primer nivel, como
 `products` o `payments`), porque `docs` queda reservado por el render estándar
 de la acción técnica. `pos.receipt` es el ticket OWL del POS;
@@ -130,6 +132,9 @@ con un **tema visual por CSS**:
   - **Catálogo:** reportes documentales instalados; los certificados muestran su
     perfil, los no certificados elegibles ofrecen **Crear tema** y el resto
     (etiquetas, códigos, documentos técnicos) queda como no disponible.
+    También incluye reportes certificados sin binding en el menú Imprimir, como
+    el resumen de fabricación (MO Overview), para crear su formato desde el
+    editor.
 - **Historial:** lista versiones publicadas y permite cargar una versión
   anterior en el borrador de trabajo. La versión en producción no cambia hasta
   publicar de nuevo.
@@ -193,7 +198,8 @@ La suite se ejecuta en CI con `account`, `sale_management`, `purchase_stock`,
   comprobante de devolución con código de barras, recibos de cobro/egreso y
   estados de cuenta bancarios con saldos y movimientos y órdenes de
   fabricación y órdenes de trabajo con componentes y operaciones, lista de
-  materiales BoM Overview con datos calculados, conteo de inventario
+  materiales BoM Overview con datos calculados, resumen de fabricación MO
+  Overview con datos calculados, conteo de inventario
   multi-documento con cantidad opcional y detalle de ventas POS con datos
   calculados;
 - perfil POS: especificación, entrega al POS, prioridad, archivo y vista previa.
@@ -236,8 +242,12 @@ resto de Odoo.
 - Los perfiles de fabricación muestran los componentes y las operaciones
   registradas; la lista de materiales certificada usa la tabla plana de líneas
   que calcula BoM Overview (componentes, operaciones y subproductos con su
-  nivel), sin árbol plegable interactivo, etiquetas ZPL ni el reporte de
-  resumen MO.
+  nivel), sin árbol plegable interactivo ni etiquetas ZPL.
+- El resumen de fabricación certificado usa layout externo de compañía y muestra
+  cabecera, costos MO/LdM/reales, componentes con recepción, operaciones,
+  subproductos y desglose de costos; no replica las columnas configurables del
+  reporte original (replenishments, receipts, unit costs o costos comparativos)
+  ni el árbol de reposiciones.
 - El conteo de inventario usa el layout externo de compañía y una tabla propia
   agrupada por ubicación; no usa el layout interno ni los grupos de
   visibilidad por usuario del reporte original.

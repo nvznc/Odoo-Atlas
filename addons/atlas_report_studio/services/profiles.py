@@ -3606,6 +3606,346 @@ class BomOverviewProfile(ReportProfile):
 """
 
 
+class MoOverviewProfile(ReportProfile):
+    """Resumen de orden de fabricación con los datos calculados de Odoo."""
+
+    code = "mrp.mo_overview"
+    name = "Resumen de fabricación - MO Overview (Fabricación)"
+    area = "Fabricación"
+    model = "mrp.production"
+    source_report_names = ("mrp.report_mo_overview",)
+    variants = (
+        {
+            "code": "overview",
+            "label": "Resumen de fabricación (MO Overview)",
+            "title": "Resumen de fabricación",
+        },
+    )
+    labels = {
+        "product": ("Producto", "Producto"),
+        "quantity": ("Cantidad", "Cantidad"),
+        "uom": ("UdM", "UdM"),
+        "state": ("Estado", "Estado"),
+        "mo_cost": ("Costo MO", "Costo MO"),
+        "bom_cost": ("Costo LdM", "Costo LdM"),
+        "real_cost": ("Costo real", "Costo real"),
+        "components": ("Componentes", "Componentes"),
+        "component": ("Componente", "Componente"),
+        "receipt": ("Recepción", "Recepción"),
+        "operations": ("Operaciones", "Operaciones"),
+        "operation": ("Operación", "Operación"),
+        "duration": ("Duración", "Duración"),
+        "byproducts": ("Subproductos", "Subproductos"),
+        "byproduct": ("Subproducto", "Subproducto"),
+        "cost_breakdown": ("Desglose de costos", "Desglose de costos"),
+        "cost_component": ("Componente", "Componente"),
+        "cost_operation": ("Operación", "Operación"),
+        "cost_total": ("Total", "Total"),
+        "no_components": ("Sin componentes", "Sin componentes registrados."),
+        "no_operations": ("Sin operaciones", "Sin operaciones registradas."),
+        "no_byproducts": ("Sin subproductos", "Sin subproductos registrados."),
+        "no_cost_breakdown": (
+            "Sin desglose",
+            "Sin desglose de costos disponible.",
+        ),
+    }
+    sections = (
+        {
+            "key": "header",
+            "label": "Cabecera",
+            "help": "Título, orden, producto, cantidad y estado.",
+        },
+        {
+            "key": "summary",
+            "label": "Resumen de costos",
+            "help": "Costo MO, costo de LdM y costo real.",
+        },
+        {
+            "key": "components",
+            "label": "Componentes",
+            "help": "Componentes, cantidades, recepción y costos.",
+        },
+        {
+            "key": "operations",
+            "label": "Operaciones",
+            "help": "Operaciones, duraciones y costos.",
+        },
+        {
+            "key": "byproducts",
+            "label": "Subproductos",
+            "help": "Subproductos, cantidades y costos.",
+        },
+        {
+            "key": "cost_breakdown",
+            "label": "Desglose de costos",
+            "help": "Costo unitario promedio por producto terminado y subproducto.",
+        },
+    )
+    context_data = True
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """Coincide con el reporte MO Overview."""
+        return source_report_name == "mrp.report_mo_overview" and variant_code == "overview"
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Cualquier orden de fabricación corresponde a la variante resumen."""
+        return variant_code == "overview"
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Devuelve órdenes de fabricación de la compañía para vista previa."""
+        return (
+            env["mrp.production"]
+            .sudo()
+            .search([("company_id", "=", company.id)], order="id desc", limit=limit)
+        )
+
+    def _money_xml(self, expr: str) -> str:
+        """Muestra un importe con la moneda calculada por el reporte original."""
+        opts = "{'widget': 'monetary', 'display_currency': atlas_summary.get('currency')}"
+        return f'<span t-out="{expr}" t-options="{opts}"/>'
+
+    def render_context_body(self) -> str:
+        """Genera las secciones usando los datos calculados de MO Overview."""
+        parts: list[str] = []
+        renderers = {
+            "header": self._header_section_xml,
+            "summary": self._summary_xml,
+            "components": self._components_xml,
+            "operations": self._operations_xml,
+            "byproducts": self._byproducts_xml,
+            "cost_breakdown": self._cost_breakdown_xml,
+        }
+        for section in self.spec.get("sections", []):
+            if not section.get("enabled"):
+                continue
+            key = section["key"]
+            options = section.get("options") or {}
+            if key == "custom":
+                content = self._custom_xml(options)
+            else:
+                renderer = renderers.get(key)
+                content = renderer() if renderer else ""
+            if content:
+                parts.append(f'<div class="atlas-section atlas-section-{key}">{content}</div>')
+        return "\n".join(parts)
+
+    def _header_section_xml(self) -> str:
+        title = esc(self._title())
+        product = esc(self._label("product", "Producto"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        state = esc(self._label("state", "Estado"))
+        return f"""
+<t t-foreach="atlas_docs" t-as="data">
+  <t t-set="atlas_summary" t-value="data.get('summary', {{}})"/>
+  <div class="atlas-header">
+    <table class="atlas-header-table"><tr>
+      <td class="atlas-header-main">
+        <div class="atlas-title">{title}</div>
+        <div class="atlas-doc-name"><span t-out="data.get('name', '')"/></div>
+        <div class="atlas-note">
+          {product}: <span t-out="atlas_summary.get('name', '')"/> ·
+          {quantity}: <span t-out="atlas_summary.get('quantity', 0)"/>
+          <span t-out="atlas_summary.get('uom_name', '')"/>
+        </div>
+      </td>
+      <td class="atlas-header-side">
+        <div class="atlas-note">{state}</div>
+        <t t-set="atlas_state"
+           t-value="atlas_summary.get('formatted_state') or atlas_summary.get('state', '')"/>
+        <span class="atlas-badge" t-if="atlas_state" t-out="atlas_state"/>
+      </td>
+    </tr></table>
+  </div>
+</t>
+"""
+
+    def _summary_xml(self) -> str:
+        mo_cost = esc(self._label("mo_cost", "Costo MO"))
+        bom_cost = esc(self._label("bom_cost", "Costo LdM"))
+        real_cost = esc(self._label("real_cost", "Costo real"))
+        return f"""
+<t t-foreach="atlas_docs" t-as="data">
+  <t t-set="atlas_summary" t-value="data.get('summary', {{}})"/>
+  <table class="atlas-meta"><tr>
+    <td class="atlas-meta-cell" style="width: 34%;">
+      <div class="atlas-meta-label">{mo_cost}</div>
+      <div class="atlas-meta-value">
+        <strong>{self._money_xml("atlas_summary.get('mo_cost', 0)")}</strong>
+      </div>
+    </td>
+    <td class="atlas-meta-cell" style="width: 33%;">
+      <div class="atlas-meta-label">{bom_cost}</div>
+      <div class="atlas-meta-value">{self._money_xml("atlas_summary.get('bom_cost', 0)")}</div>
+    </td>
+    <td class="atlas-meta-cell" style="width: 33%;">
+      <div class="atlas-meta-label">{real_cost}</div>
+      <div class="atlas-meta-value">{self._money_xml("atlas_summary.get('real_cost', 0)")}</div>
+    </td>
+  </tr></table>
+</t>
+"""
+
+    def _components_xml(self) -> str:
+        title = esc(self._label("components", "Componentes"))
+        component = esc(self._label("component", "Componente"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        uom = esc(self._label("uom", "UdM"))
+        receipt = esc(self._label("receipt", "Recepción"))
+        mo_cost = esc(self._label("mo_cost", "Costo MO"))
+        real_cost = esc(self._label("real_cost", "Costo real"))
+        empty = esc(self._label("no_components", "Sin componentes registrados."))
+        return f"""
+<t t-foreach="atlas_docs" t-as="data">
+  <t t-set="atlas_summary" t-value="data.get('summary', {{}})"/>
+  <t t-set="atlas_components" t-value="data.get('components', [])"/>
+  <div class="atlas-section-title">{title}</div>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{component}</th>
+      <th class="text-end">{quantity}</th>
+      <th class="text-start">{uom}</th>
+      <th class="text-start">{receipt}</th>
+      <th class="text-end">{mo_cost}</th>
+      <th class="text-end">{real_cost}</th>
+    </tr></thead>
+    <tbody>
+      <tr t-if="not atlas_components">
+        <td colspan="6" class="text-center atlas-empty">{empty}</td>
+      </tr>
+      <tr t-foreach="atlas_components" t-as="entry">
+        <t t-set="line" t-value="entry.get('summary', {{}})"/>
+        <td><span t-out="line.get('name', '')"/></td>
+        <td class="text-end text-nowrap"><span t-out="line.get('quantity', 0)"/></td>
+        <td><span t-out="line.get('uom_name', '')"/></td>
+        <td><span t-out="(line.get('receipt') or {{}}).get('display', '')"/></td>
+        <td class="text-end text-nowrap">{self._money_xml("line.get('mo_cost', 0)")}</td>
+        <td class="text-end text-nowrap">{self._money_xml("line.get('real_cost', 0)")}</td>
+      </tr>
+    </tbody>
+  </table>
+</t>
+"""
+
+    def _operations_xml(self) -> str:
+        title = esc(self._label("operations", "Operaciones"))
+        operation = esc(self._label("operation", "Operación"))
+        duration = esc(self._label("duration", "Duración"))
+        uom = esc(self._label("uom", "UdM"))
+        mo_cost = esc(self._label("mo_cost", "Costo MO"))
+        real_cost = esc(self._label("real_cost", "Costo real"))
+        empty = esc(self._label("no_operations", "Sin operaciones registradas."))
+        return f"""
+<t t-foreach="atlas_docs" t-as="data">
+  <t t-set="atlas_summary" t-value="data.get('summary', {{}})"/>
+  <t t-set="atlas_operations" t-value="data.get('operations') or {{}}"/>
+  <t t-set="atlas_operation_lines" t-value="atlas_operations.get('details') or []"/>
+  <div class="atlas-section-title">{title}</div>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{operation}</th>
+      <th class="text-end">{duration}</th>
+      <th class="text-start">{uom}</th>
+      <th class="text-end">{mo_cost}</th>
+      <th class="text-end">{real_cost}</th>
+    </tr></thead>
+    <tbody>
+      <tr t-if="not atlas_operation_lines">
+        <td colspan="5" class="text-center atlas-empty">{empty}</td>
+      </tr>
+      <tr t-foreach="atlas_operation_lines" t-as="line">
+        <td><span t-out="line.get('name', '')"/></td>
+        <td class="text-end text-nowrap"><span t-out="line.get('quantity', 0)"/></td>
+        <td><span t-out="line.get('uom_name', '')"/></td>
+        <td class="text-end text-nowrap">{self._money_xml("line.get('mo_cost', 0)")}</td>
+        <td class="text-end text-nowrap">{self._money_xml("line.get('real_cost', 0)")}</td>
+      </tr>
+    </tbody>
+  </table>
+</t>
+"""
+
+    def _byproducts_xml(self) -> str:
+        title = esc(self._label("byproducts", "Subproductos"))
+        byproduct = esc(self._label("byproduct", "Subproducto"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        uom = esc(self._label("uom", "UdM"))
+        mo_cost = esc(self._label("mo_cost", "Costo MO"))
+        real_cost = esc(self._label("real_cost", "Costo real"))
+        empty = esc(self._label("no_byproducts", "Sin subproductos registrados."))
+        return f"""
+<t t-foreach="atlas_docs" t-as="data">
+  <t t-set="atlas_summary" t-value="data.get('summary', {{}})"/>
+  <t t-set="atlas_byproducts" t-value="data.get('byproducts') or {{}}"/>
+  <t t-set="atlas_byproduct_lines" t-value="atlas_byproducts.get('details') or []"/>
+  <div class="atlas-section-title">{title}</div>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{byproduct}</th>
+      <th class="text-end">{quantity}</th>
+      <th class="text-start">{uom}</th>
+      <th class="text-end">{mo_cost}</th>
+      <th class="text-end">{real_cost}</th>
+    </tr></thead>
+    <tbody>
+      <tr t-if="not atlas_byproduct_lines">
+        <td colspan="5" class="text-center atlas-empty">{empty}</td>
+      </tr>
+      <tr t-foreach="atlas_byproduct_lines" t-as="line">
+        <td><span t-out="line.get('name', '')"/></td>
+        <td class="text-end text-nowrap"><span t-out="line.get('quantity', 0)"/></td>
+        <td><span t-out="line.get('uom_name', '')"/></td>
+        <td class="text-end text-nowrap">{self._money_xml("line.get('mo_cost', 0)")}</td>
+        <td class="text-end text-nowrap">{self._money_xml("line.get('real_cost', 0)")}</td>
+      </tr>
+    </tbody>
+  </table>
+</t>
+"""
+
+    def _cost_breakdown_xml(self) -> str:
+        title = esc(self._label("cost_breakdown", "Desglose de costos"))
+        product = esc(self._label("product", "Producto"))
+        uom = esc(self._label("uom", "UdM"))
+        cost_component = esc(self._label("cost_component", "Componente"))
+        cost_operation = esc(self._label("cost_operation", "Operación"))
+        cost_total = esc(self._label("cost_total", "Total"))
+        empty = esc(self._label("no_cost_breakdown", "Sin desglose de costos disponible."))
+        return f"""
+<t t-foreach="atlas_docs" t-as="data">
+  <t t-set="atlas_summary" t-value="data.get('summary', {{}})"/>
+  <t t-set="atlas_breakdown" t-value="data.get('cost_breakdown') or []"/>
+  <div class="atlas-section-title">{title}</div>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{product}</th>
+      <th class="text-start">{uom}</th>
+      <th class="text-end">{cost_component}</th>
+      <th class="text-end">{cost_operation}</th>
+      <th class="text-end">{cost_total}</th>
+    </tr></thead>
+    <tbody>
+      <tr t-if="not atlas_breakdown">
+        <td colspan="5" class="text-center atlas-empty">{empty}</td>
+      </tr>
+      <tr t-foreach="atlas_breakdown" t-as="line">
+        <td><span t-out="line.get('name', '')"/></td>
+        <td><span t-out="line.get('uom_name', '')"/></td>
+        <td class="text-end text-nowrap">
+          {self._money_xml("line.get('unit_avg_cost_component', 0)")}
+        </td>
+        <td class="text-end text-nowrap">
+          {self._money_xml("line.get('unit_avg_cost_operation', 0)")}
+        </td>
+        <td class="text-end text-nowrap">
+          {self._money_xml("line.get('unit_avg_total_cost', 0)")}
+        </td>
+      </tr>
+    </tbody>
+  </table>
+</t>
+"""
+
+
 THEME_SECTION: dict[str, Any] = {
     "key": "theme",
     "label": "Opciones del tema",
@@ -3726,6 +4066,7 @@ PROFILE_CLASSES: tuple[type[ReportProfile], ...] = (
     MrpProductionProfile,
     MrpWorkorderProfile,
     BomOverviewProfile,
+    MoOverviewProfile,
     PosSalesDetailsProfile,
     GenericThemeProfile,
 )

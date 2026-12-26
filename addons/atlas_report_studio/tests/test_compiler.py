@@ -28,6 +28,7 @@ class TestAtlasReportCompiler(TransactionCase):
             ("mrp.production", ["manufacturing"]),
             ("mrp.workorder", ["workorder"]),
             ("mrp.bom", ["overview"]),
+            ("mrp.mo_overview", ["overview"]),
             ("point_of_sale.sale_details", ["details"]),
         ]
         for profile_code, variants in cases:

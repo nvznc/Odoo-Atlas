@@ -2618,3 +2618,79 @@ reporte original de Fabricación.
    específicas.
 4. La lista de materiales certificada muestra la tabla plana calculada por BoM
    Overview, sin árbol plegable interactivo, etiquetas ZPL ni resumen MO.
+
+---
+
+## 33. Atlas Formatos: resumen de fabricación MO Overview (2026-12-26)
+
+Se amplía `atlas_report_studio` a la versión `19.0.1.9.0` con el perfil
+certificado de resumen de fabricación MO Overview sobre los datos calculados del
+reporte original de Fabricación.
+
+### 33.1 Funcionalidad
+
+- **Perfil `mrp.mo_overview` — Resumen de fabricación (MO Overview):**
+  - variante `overview` sobre `mrp.report_mo_overview`, modelo `mrp.production`;
+  - cabecera con orden de fabricación, producto, cantidad, UdM y estado
+    formateado por el reporte original;
+  - resumen con costo MO, costo de LdM y costo real, formateados como importes
+    monetarios con la moneda calculada;
+  - componentes con cantidad, UdM, recepción y costos MO/real;
+  - operaciones con duración, UdM y costos MO/real;
+  - subproductos con cantidad, UdM y costos MO/real;
+  - desglose de costos con costo unitario promedio por componente, operación y
+    total;
+  - secciones activables, etiquetas, estilos y texto adicional.
+- **Catálogo del editor:**
+  - el catálogo incluye también reportes certificados sin binding en el menú
+    Imprimir, como MO Overview (`mrp.action_report_mrp_mo_overview`), además de
+    los reportes con binding;
+  - los reportes sin binding que no tienen perfil certificado no se exponen;
+  - MO Overview aparece certificado y deja de ofrecer modo tema.
+- El perfil usa `atlas_docs` para iterar los documentos calculados por el
+  reporte original, reutilizando el soporte `context_data` de la sección 32.
+
+### 33.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `mrp`, `point_of_sale`,
+  `product_custom_margin`, `atlas_report_studio` y
+  `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **71 pruebas, 0 fallos, 0 errores** (64 del addon principal y 7 del puente
+  POS).
+- Nueva prueba de MO Overview: orden confirmada con componente y operación,
+  publicación, render con título, orden, producto, componente, operación, costo
+  MO, costo real, recepción, secciones de componentes/operaciones/subproductos y
+  desglose de costos; segundo formato prioritario con resumen, operaciones,
+  subproductos y desglose desactivados, componentes visibles y texto adicional.
+- Pruebas de humo UI con Edge headless (etiqueta `atlas_report_ui`, excluida
+  del CI estándar): **2 pruebas, 0 fallos**.
+- Ruff check y format check: OK.
+- `node --check`, parseo XML, JSON, YAML y `compileall`: OK.
+
+### 33.3 Archivos modificados
+
+- `addons/atlas_report_studio/__manifest__.py`: versión `19.0.1.9.0`.
+- `addons/atlas_report_studio/services/profiles.py`: perfil `MoOverviewProfile`
+  y registro.
+- `addons/atlas_report_studio/models/atlas_report_template.py`: catálogo con
+  reportes certificados sin binding.
+- `addons/atlas_report_studio/tests/test_operation_profiles.py`: orden de
+  fabricación con operación, caso MO Overview y catálogo.
+- `addons/atlas_report_studio/tests/test_compiler.py`: variante MO Overview en
+  la compilación por defecto.
+- `addons/atlas_report_studio/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 33.4 Pendientes
+
+1. Otros documentos de módulos instalados en producción: WIP, tareas/proyecto o
+   partes de horas.
+2. Evaluar un renderer OWL propio para rediseño completo del ticket POS,
+   coordinado con `pos_bcv_multi_currency`, `pos_ve_fiscal` y los demás addons
+   que heredan `point_of_sale.OrderReceipt`.
+3. Certificar variantes legales por localización con pruebas de regresión
+   específicas.
+4. El resumen de fabricación certificado no replica las columnas configurables
+   del reporte original (replenishments, receipts, unit costs o costos
+   comparativos) ni el árbol de reposiciones.

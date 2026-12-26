@@ -290,6 +290,112 @@ class TestAtlasReportOperations(AtlasReportCommon):
         self.assertNotIn("Mueble BoM Atlas", html)
         self.assertIn("Producto Almacén Atlas", html)
 
+    def _make_mo_overview_production(self):
+        """Crea una orden de fabricación confirmada con componente y operación."""
+        if "mrp.production" not in self.env:
+            self.skipTest("mrp no está instalado en esta base.")
+        finished = (
+            self.env["product.product"]
+            .sudo()
+            .create(
+                {
+                    "name": "Estante Atlas",
+                    "type": "consu",
+                    "is_storable": True,
+                    "default_code": "ESTANTE-ATLAS",
+                }
+            )
+        )
+        workcenter = self.env["mrp.workcenter"].sudo().create({"name": "Centro Resumen Atlas"})
+        bom = (
+            self.env["mrp.bom"]
+            .sudo()
+            .create(
+                {
+                    "product_tmpl_id": finished.product_tmpl_id.id,
+                    "product_qty": 1.0,
+                    "bom_line_ids": [
+                        (
+                            0,
+                            0,
+                            {
+                                "product_id": self.stock_product.id,
+                                "product_qty": 3.0,
+                            },
+                        )
+                    ],
+                }
+            )
+        )
+        self.env["mrp.routing.workcenter"].sudo().create(
+            {
+                "name": "Ensamble Resumen Atlas",
+                "workcenter_id": workcenter.id,
+                "time_cycle_manual": 30.0,
+                "bom_id": bom.id,
+            }
+        )
+        production = (
+            self.env["mrp.production"]
+            .sudo()
+            .create(
+                {
+                    "product_id": finished.id,
+                    "product_qty": 2.0,
+                    "bom_id": bom.id,
+                    "origin": "SO-MO-ATLAS",
+                }
+            )
+        )
+        production.action_confirm()
+        return production
+
+    def test_mrp_mo_overview_profile_and_options(self):
+        """El resumen de fabricación usa los datos calculados del reporte original."""
+        production = self._make_mo_overview_production()
+        template = self._make_template(
+            "mrp.mo_overview", "overview", title="RESUMEN FABRICACION ATLAS"
+        )
+        template.action_publish(test_res_id=production.id)
+        html = self._render_html("mrp.action_report_mrp_mo_overview", production)
+        self.assertIn("RESUMEN FABRICACION ATLAS", html)
+        self.assertIn(production.name, html)
+        self.assertIn("Estante Atlas", html)
+        self.assertIn("Producto Almacén Atlas", html)
+        self.assertIn("Ensamble Resumen Atlas", html)
+        self.assertIn("Costo MO", html)
+        self.assertIn("Costo real", html)
+        self.assertIn("Recepción", html)
+        self.assertIn("Componentes", html)
+        self.assertIn("Operaciones", html)
+        self.assertIn("Subproductos", html)
+        self.assertIn("Desglose de costos", html)
+        self.assertIn("atlas-section-components", html)
+        self.assertIn("atlas-section-operations", html)
+        spec = self._default_spec("mrp.mo_overview", "overview", "RESUMEN SIMPLE")
+        for section in spec["sections"]:
+            if section["key"] in (
+                "summary",
+                "operations",
+                "byproducts",
+                "cost_breakdown",
+            ):
+                section["enabled"] = False
+            elif section["key"] == "custom":
+                section["enabled"] = True
+                section["options"]["text"] = "Resumen validado por planificación."
+        simple = self._make_template("mrp.mo_overview", "overview", spec=spec, priority=50)
+        simple.action_publish(test_res_id=production.id)
+        html = self._render_html("mrp.action_report_mrp_mo_overview", production)
+        self.assertIn("RESUMEN SIMPLE", html)
+        self.assertIn("Resumen validado por planificación.", html)
+        self.assertIn("Producto Almacén Atlas", html)
+        self.assertNotIn("RESUMEN FABRICACION ATLAS", html)
+        self.assertNotIn("atlas-section-summary", html)
+        self.assertNotIn("Ensamble Resumen Atlas", html)
+        self.assertNotIn("Subproductos", html)
+        self.assertNotIn("Desglose de costos", html)
+
     def _make_pos_session_with_sale(self):
         """Crea una sesión POS abierta con una venta pagada en efectivo."""
         if "pos.session" not in self.env:
@@ -697,6 +803,11 @@ class TestAtlasReportOperations(AtlasReportCommon):
             bom_item = catalog["mrp.report_bom_structure"]
             self.assertTrue(bom_item["certified"])
             self.assertFalse(bom_item["theme_available"])
+        if "mrp.production" in self.env:
+            self.assertIn("mrp.mo_overview", codes)
+            mo_item = catalog["mrp.report_mo_overview"]
+            self.assertTrue(mo_item["certified"])
+            self.assertFalse(mo_item["theme_available"])
         if "pos.session" in self.env:
             self.assertIn("point_of_sale.sale_details", codes)
             pos_item = catalog["point_of_sale.report_saledetails"]

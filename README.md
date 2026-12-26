@@ -31,12 +31,13 @@ Repositorio del proyecto Odoo Atlas.
   Odoo 19 Community (facturas, notas de crédito, presupuestos, órdenes de venta,
   RFQ y órdenes de compra, remisiones/recepciones, devoluciones, operaciones de
   picking, recibos de pago, estados de cuenta, órdenes de fabricación, órdenes
-  de trabajo, listas de materiales BoM Overview, conteos de inventario y
-  detalle de ventas POS), con vista previa, versionado, publicación, rollback,
-  auditoría y modo tema visual por CSS para reportes no certificados. Ver el
+  de trabajo, listas de materiales BoM Overview, resúmenes de fabricación MO
+  Overview, conteos de inventario y detalle de ventas POS), con vista previa,
+  versionado, publicación, rollback, auditoría y modo tema visual por CSS para
+  reportes no certificados. Ver el
   [README del addon](addons/atlas_report_studio/README.md) y las secciones 24 a
-  32 de
-  [CAMBIOS.md](CAMBIOS.md#32-atlas-formatos-lista-de-materiales-bom-overview-2026-12-26).
+  33 de
+  [CAMBIOS.md](CAMBIOS.md#33-atlas-formatos-resumen-de-fabricación-mo-overview-2026-12-26).
 - `atlas_report_studio_pos`: puente de Atlas Formatos con el Punto de Venta para
   el ticket POS no fiscal, con entrega del layout al POS y respaldo offline. Ver
   el [README del addon](addons/atlas_report_studio_pos/README.md).
