@@ -2473,6 +2473,236 @@ class StockReturnProfile(ReportProfile):
 """
 
 
+class MrpProductionProfile(ReportProfile):
+    """Órdenes de fabricación con producto, cantidades, componentes y operaciones."""
+
+    code = "mrp.production"
+    name = "Órdenes de fabricación (Fabricación)"
+    area = "Fabricación"
+    model = "mrp.production"
+    source_report_names = ("mrp.report_mrporder",)
+    variants = (
+        {
+            "code": "manufacturing",
+            "label": "Orden de fabricación",
+            "title": "Orden de fabricación",
+        },
+    )
+    labels = {
+        "product": ("Producto a fabricar", "Producto a fabricar"),
+        "description": ("Descripción", "Descripción"),
+        "quantity": ("Cantidad a producir", "Cantidad a producir"),
+        "producing": ("Cantidad en proceso", "Cantidad en proceso"),
+        "origin": ("Origen", "Origen"),
+        "responsible": ("Responsable", "Responsable"),
+        "deadline": ("Fecha límite", "Fecha límite"),
+        "state": ("Estado", "Estado"),
+        "barcode": ("Código de barras", "Código de barras"),
+        "components": ("Componentes", "Componentes"),
+        "component": ("Componente", "Componente"),
+        "to_consume": ("Por consumir", "Por consumir"),
+        "consumed": ("Consumido", "Consumido"),
+        "no_components": ("Sin componentes", "Sin componentes para mostrar."),
+        "operations": ("Operaciones", "Operaciones"),
+        "operation": ("Operación", "Operación"),
+        "workcenter": ("Centro de trabajo", "Centro de trabajo"),
+        "expected_duration": ("Duración esperada (min)", "Duración esperada (min)"),
+        "actual_duration": ("Duración real (min)", "Duración real (min)"),
+        "draft": ("Estado borrador", "BORRADOR"),
+        "cancelled": ("Estado cancelado", "CANCELADO"),
+    }
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título, número y estado."},
+        {
+            "key": "product",
+            "label": "Producto y cantidades",
+            "help": "Producto a fabricar, descripción y cantidades.",
+        },
+        {
+            "key": "meta",
+            "label": "Datos de la orden",
+            "help": "Origen, responsable, fecha límite y estado.",
+        },
+        {"key": "barcode", "label": "Código de barras", "help": "Código de barras de la orden."},
+        {
+            "key": "components",
+            "label": "Componentes",
+            "help": "Materiales por consumir y consumidos.",
+            "options": (
+                {
+                    "key": "show_sku",
+                    "label": "Mostrar código de producto",
+                    "type": "bool",
+                    "default": True,
+                },
+            ),
+        },
+        {
+            "key": "workorders",
+            "label": "Operaciones",
+            "help": "Operaciones, centros de trabajo y duraciones.",
+        },
+    )
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """Coincide con la acción de orden de fabricación."""
+        return source_report_name == "mrp.report_mrporder" and variant_code == "manufacturing"
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Cualquier orden de fabricación corresponde a la variante."""
+        return variant_code == "manufacturing"
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Devuelve las órdenes de fabricación de la compañía."""
+        return (
+            env["mrp.production"]
+            .sudo()
+            .search([("company_id", "=", company.id)], order="id desc", limit=limit)
+        )
+
+    def render_section(self, key: str, options: dict[str, Any]) -> str:
+        """Genera cada sección de la orden de fabricación."""
+        if key == "header":
+            return self._header_xml()
+        if key == "product":
+            return self._product_xml()
+        if key == "meta":
+            return self._meta_xml(self._meta_cells())
+        if key == "barcode":
+            return self._barcode_xml()
+        if key == "components":
+            return self._components_xml(options)
+        if key == "workorders":
+            return self._workorders_xml()
+        return super().render_section(key, options)
+
+    def _product_xml(self) -> str:
+        product = esc(self._label("product", "Producto a fabricar"))
+        description = esc(self._label("description", "Descripción"))
+        quantity = esc(self._label("quantity", "Cantidad a producir"))
+        producing = esc(self._label("producing", "Cantidad en proceso"))
+        return f"""
+<table class="atlas-parties"><tr>
+  <td class="atlas-party" style="width: 48%;">
+    <div class="atlas-kicker">{product}</div>
+    <div class="atlas-qty"><span t-field="o.product_id.display_name"/></div>
+    <div t-if="o.product_description_variants" class="atlas-note">
+      <strong>{description}:</strong>
+      <span t-field="o.product_description_variants"/>
+    </div>
+  </td>
+  <td class="atlas-party atlas-party-secondary" style="width: 48%;">
+    <div class="atlas-kicker">{quantity}</div>
+    <div class="atlas-qty">
+      <span t-field="o.product_qty"/>
+      <span t-field="o.product_uom_id" groups="uom.group_uom"/>
+    </div>
+    <div t-if="o.qty_producing" class="atlas-note">
+      <strong>{producing}:</strong>
+      <span t-field="o.qty_producing"/>
+      <span t-field="o.product_uom_id" groups="uom.group_uom"/>
+    </div>
+  </td>
+</tr></table>
+"""
+
+    def _meta_cells(self) -> list[tuple[str, str]]:
+        return [
+            (self._label("origin", "Origen"), self._text_value("o.origin")),
+            (
+                self._label("responsible", "Responsable"),
+                self._text_value("o.user_id.name"),
+            ),
+            (
+                self._label("deadline", "Fecha límite"),
+                self._date_value("o.date_deadline"),
+            ),
+            (self._label("state", "Estado"), '<span t-field="o.state"/>'),
+        ]
+
+    def _barcode_xml(self) -> str:
+        label = esc(self._label("barcode", "Código de barras"))
+        return f"""
+<div class="atlas-barcode">
+  <div class="atlas-kicker">{label}</div>
+  <span t-field="o.name"
+        t-options='{{"widget": "barcode", "img_style": "width: 260px; height: 64px;"}}'/>
+  <div class="atlas-note"><span t-out="o.name"/></div>
+</div>
+"""
+
+    def _components_xml(self, options: dict[str, Any]) -> str:
+        title = esc(self._label("components", "Componentes"))
+        component = esc(self._label("component", "Componente"))
+        to_consume = esc(self._label("to_consume", "Por consumir"))
+        consumed = esc(self._label("consumed", "Consumido"))
+        empty = esc(self._label("no_components", "Sin componentes para mostrar."))
+        sku = ""
+        if options.get("show_sku"):
+            sku = (
+                '<span t-if="move.product_id.default_code" class="atlas-sku">'
+                '[<t t-out="move.product_id.default_code"/>]</span> '
+            )
+        return f"""
+<t t-set="atlas_components" t-value="o.move_raw_ids"/>
+<t t-set="atlas_has_consumed"
+   t-value="o.state in ('progress', 'to_close', 'done')"/>
+<div class="atlas-section-title">{title}</div>
+<table class="table atlas-lines">
+  <thead><tr>
+    <th class="text-start">{component}</th>
+    <th class="text-end">{to_consume}</th>
+    <th t-if="atlas_has_consumed" class="text-end">{consumed}</th>
+  </tr></thead>
+  <tbody>
+    <tr t-if="not atlas_components">
+      <td t-att-colspan="2 + (1 if atlas_has_consumed else 0)"
+          class="text-center atlas-empty">{empty}</td>
+    </tr>
+    <tr t-foreach="atlas_components" t-as="move">
+      <td>{sku}<span t-out="move.product_id.name"/></td>
+      <td class="text-end text-nowrap">
+        <span t-field="move.product_uom_qty"/>
+        <span t-field="move.product_uom" groups="uom.group_uom"/>
+      </td>
+      <td t-if="atlas_has_consumed" class="text-end text-nowrap">
+        <span t-field="move.quantity"/>
+        <span t-field="move.product_uom" groups="uom.group_uom"/>
+      </td>
+    </tr>
+  </tbody>
+</table>
+"""
+
+    def _workorders_xml(self) -> str:
+        title = esc(self._label("operations", "Operaciones"))
+        operation = esc(self._label("operation", "Operación"))
+        workcenter = esc(self._label("workcenter", "Centro de trabajo"))
+        expected = esc(self._label("expected_duration", "Duración esperada (min)"))
+        actual = esc(self._label("actual_duration", "Duración real (min)"))
+        return f"""
+<div t-if="o.workorder_ids" class="atlas-workorders">
+  <div class="atlas-section-title">{title}</div>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{operation}</th>
+      <th class="text-start">{workcenter}</th>
+      <th class="text-end">{expected}</th>
+      <th class="text-end">{actual}</th>
+    </tr></thead>
+    <tbody>
+      <tr t-foreach="o.workorder_ids" t-as="workorder">
+        <td><span t-field="workorder.name"/></td>
+        <td><span t-field="workorder.workcenter_id.name"/></td>
+        <td class="text-end text-nowrap"><span t-field="workorder.duration_expected"/></td>
+        <td class="text-end text-nowrap"><span t-field="workorder.duration"/></td>
+      </tr>
+    </tbody>
+  </table>
+</div>
+"""
+
+
 THEME_SECTION: dict[str, Any] = {
     "key": "theme",
     "label": "Opciones del tema",
@@ -2589,6 +2819,7 @@ PROFILE_CLASSES: tuple[type[ReportProfile], ...] = (
     StockReturnProfile,
     AccountPaymentProfile,
     AccountStatementProfile,
+    MrpProductionProfile,
     GenericThemeProfile,
 )
 

@@ -2222,3 +2222,86 @@ certificados adicionales para documentos de contabilidad e inventario.
 4. El estado de cuenta certificado usa el layout externo de compañía en lugar
    del layout interno del reporte original; si se requiere membrete interno,
    debe ajustarse el perfil.
+
+---
+
+## 28. Atlas Formatos: órdenes de fabricación (2026-12-25)
+
+Se amplía `atlas_report_studio` a la versión `19.0.1.4.0` con el perfil
+certificado de órdenes de fabricación para Odoo Fabricación (`mrp`), módulo
+presente en la instalación principal de producción.
+
+### 28.1 Funcionalidad
+
+- **`mrp.production` — Órdenes de fabricación (Fabricación):**
+  - variante `manufacturing` sobre `mrp.report_mrporder`;
+  - secciones: cabecera, producto y cantidades, datos de la orden, código de
+    barras, componentes y operaciones;
+  - producto a fabricar y descripción de variantes, cantidad a producir y
+    cantidad en proceso con su unidad de medida;
+  - datos de origen, responsable, fecha límite y estado;
+  - código de barras de la orden en formato de widget Odoo;
+  - componentes desde `move_raw_ids` con producto, código de producto
+    (opcional), cantidad por consumir y cantidad consumida cuando la orden está
+    en proceso, por cerrar o terminada;
+  - operaciones desde `workorder_ids` con operación, centro de trabajo, duración
+    esperada y duración real;
+  - secciones activables, etiquetas, estilos y texto adicional.
+- El perfil reutiliza el motor seguro y el ciclo completo: vista previa con
+  orden real, PDF de trabajo, publicación con render de prueba, versiones
+  inmutables, rollback, prioridad, archivo, duplicado, auditoría y aislamiento
+  por compañía.
+- El catálogo lo muestra como certificado y deja de ofrecer modo tema para él.
+- Ajustes de estilos: bloque de cantidad destacada (`atlas-qty`) para el
+  resumen de producto/cantidad.
+- Pruebas y CI:
+  - CI instala `mrp` junto con los módulos existentes y ejecuta las pruebas del
+    addon;
+  - el usuario de pruebas recibe el grupo `mrp.group_mrp_manager` para crear
+    órdenes y componentes;
+  - las pruebas de MRP se omiten automáticamente si `mrp` no está instalado en
+    una base concreta.
+
+### 28.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `point_of_sale`, `mrp`,
+  `product_custom_margin`, `atlas_report_studio` y `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **66 pruebas, 0 fallos, 0 errores** (59 del addon principal y 7 del puente
+  POS).
+- Nueva prueba de orden de fabricación: creación de lista de materiales y orden
+  confirmada, publicación, render con producto, componente, cantidades, código
+  de barras y sección de componentes; segundo formato prioritario con código de
+  barras desactivado, SKU oculto y texto adicional.
+- Pruebas de humo UI con Edge headless (etiqueta `atlas_report_ui`, excluida
+  del CI estándar): **2 pruebas, 0 fallos**.
+- Ruff check, Ruff format check, `node --check`, parseo XML y `compileall`: OK.
+- CI de GitHub: workflow actualizado con `mrp`; ejecución publicada en `main`.
+
+### 28.3 Archivos modificados
+
+- `addons/atlas_report_studio/__manifest__.py`: versión `19.0.1.4.0`.
+- `addons/atlas_report_studio/services/profiles.py`: perfil
+  `MrpProductionProfile` y registro.
+- `addons/atlas_report_studio/services/compiler.py`: estilo `atlas-qty`.
+- `addons/atlas_report_studio/tests/test_operation_profiles.py`: caso de orden
+  de fabricación y catálogo.
+- `addons/atlas_report_studio/tests/test_compiler.py`: variante MRP en
+  compilación por defecto.
+- `addons/atlas_report_studio/tests/common.py`: grupo de gerente MRP.
+- `.github/workflows/ci.yml`: instalación de `mrp`.
+- `addons/atlas_report_studio/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 28.4 Pendientes
+
+1. Evaluar perfiles certificados para otros documentos de módulos instalados
+   en producción: operaciones de trabajo (Work Order), resumen MO, detalle de
+   ventas POS, recepción, tareas/proyecto o partes de horas.
+2. Evaluar un renderer OWL propio para rediseño completo del ticket POS,
+   coordinado con `pos_bcv_multi_currency`, `pos_ve_fiscal` y los demás addons
+   que heredan `point_of_sale.OrderReceipt`.
+3. Certificar variantes legales por localización con pruebas de regresión
+   específicas.
+4. El perfil de orden de fabricación no incluye el desglose jerárquico de BoM
+   Overview, etiquetas ZPL ni el reporte MO Overview.

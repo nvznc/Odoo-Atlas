@@ -20,6 +20,7 @@ class AtlasReportCommon(AccountTestInvoicingCommon):
             "sales_team.group_sale_manager",
             "purchase.group_purchase_manager",
             "stock.group_stock_manager",
+            "mrp.group_mrp_manager",
             "point_of_sale.group_pos_manager",
         )
         group_ids = []

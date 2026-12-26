@@ -257,6 +257,7 @@ def _build_css(style: dict[str, Any]) -> str:
   padding: 5px 7px; border-bottom: 1px solid {border};
 }}
 .atlas-doc .atlas-barcode {{ text-align: center; margin-top: 8px; }}
+.atlas-doc .atlas-qty {{ color: {accent}; font-size: {size + 4}pt; font-weight: bold; }}
 .atlas-doc .atlas-custom-text {{ white-space: pre-line; }}
 .atlas-doc .atlas-empty {{ color: {muted}; }}
 .atlas-doc .atlas-signature-image {{ max-height: 110px; max-width: 230px; }}

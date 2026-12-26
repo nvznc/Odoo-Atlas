@@ -223,6 +223,90 @@ class TestAtlasReportOperations(AtlasReportCommon):
         self.assertIn("Incluya la factura original en el paquete.", html)
         self.assertNotIn('class="atlas-barcode"', html)
 
+    def _make_production(self):
+        """Crea una orden de fabricación confirmada con un componente."""
+        if "mrp.production" not in self.env:
+            self.skipTest("mrp no está instalado en esta base.")
+        finished = (
+            self.env["product.product"]
+            .sudo()
+            .create(
+                {
+                    "name": "Mesa Atlas",
+                    "type": "consu",
+                    "is_storable": True,
+                    "default_code": "MESA-ATLAS",
+                }
+            )
+        )
+        bom = (
+            self.env["mrp.bom"]
+            .sudo()
+            .create(
+                {
+                    "product_tmpl_id": finished.product_tmpl_id.id,
+                    "product_qty": 1.0,
+                    "bom_line_ids": [
+                        (
+                            0,
+                            0,
+                            {
+                                "product_id": self.stock_product.id,
+                                "product_qty": 2.0,
+                            },
+                        )
+                    ],
+                }
+            )
+        )
+        production = (
+            self.env["mrp.production"]
+            .sudo()
+            .create(
+                {
+                    "product_id": finished.id,
+                    "product_qty": 4.0,
+                    "bom_id": bom.id,
+                    "origin": "SO-MRP-ATLAS",
+                }
+            )
+        )
+        production.action_confirm()
+        return production
+
+    def test_mrp_production_profile_and_options(self):
+        """La orden de fabricación muestra producto, componentes, código y opciones."""
+        production = self._make_production()
+        template = self._make_template(
+            "mrp.production", "manufacturing", title="ORDEN FABRICACION ATLAS"
+        )
+        template.action_publish(test_res_id=production.id)
+        html = self._render_html("mrp.action_report_production_order", production)
+        self.assertIn("ORDEN FABRICACION ATLAS", html)
+        self.assertIn(production.name, html)
+        self.assertIn("Mesa Atlas", html)
+        self.assertIn("Producto Almacén Atlas", html)
+        self.assertIn("ATLAS-ALM", html)
+        self.assertIn("Por consumir", html)
+        self.assertIn("Componentes", html)
+        self.assertIn('class="atlas-barcode"', html)
+        spec = self._default_spec("mrp.production", "manufacturing", "ORDEN SIMPLE")
+        for section in spec["sections"]:
+            if section["key"] == "barcode":
+                section["enabled"] = False
+            elif section["key"] == "components":
+                section["options"]["show_sku"] = False
+            elif section["key"] == "custom":
+                section["enabled"] = True
+                section["options"]["text"] = "Fabricado por el equipo Atlas."
+        simple = self._make_template("mrp.production", "manufacturing", spec=spec, priority=50)
+        simple.action_publish(test_res_id=production.id)
+        html = self._render_html("mrp.action_report_production_order", production)
+        self.assertIn("ORDEN SIMPLE", html)
+        self.assertIn("Fabricado por el equipo Atlas.", html)
+        self.assertNotIn('class="atlas-barcode"', html)
+        self.assertNotIn("ATLAS-ALM", html)
+
     def test_new_profiles_are_certified_and_not_offered_as_theme(self):
         """Los nuevos perfiles aparecen certificados en el catálogo y sin opción de tema."""
         data = self.env["atlas.report.template"].editor_bootstrap()
@@ -246,3 +330,8 @@ class TestAtlasReportOperations(AtlasReportCommon):
             item = catalog[report_name]
             self.assertTrue(item["certified"], report_name)
             self.assertFalse(item["theme_available"], report_name)
+        if "mrp.production" in self.env:
+            self.assertIn("mrp.production", codes)
+            mrp_item = catalog["mrp.report_mrporder"]
+            self.assertTrue(mrp_item["certified"])
+            self.assertFalse(mrp_item["theme_available"])
