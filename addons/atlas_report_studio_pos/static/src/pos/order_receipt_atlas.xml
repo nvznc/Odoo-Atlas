@@ -2,10 +2,10 @@
 <templates id="template" xml:space="preserve">
     <t t-inherit="point_of_sale.OrderReceipt" t-inherit-mode="extension">
         <xpath expr="//div[hasclass('pos-receipt')]" position="attributes">
-            <attribute name="t-att-style">this.atlasReceiptLayout ? ('border-top: 6px solid ' + this.atlasReceiptLayout.accent_color + '; color: ' + this.atlasReceiptLayout.text_color + '; font-family: ' + this.atlasReceiptLayout.font_stack + '; font-size: ' + this.atlasReceiptLayout.font_size + 'pt;') : ''</attribute>
+            <attribute name="t-att-style">this.atlasReceiptStyle</attribute>
         </xpath>
         <xpath expr="//ReceiptHeader" position="before">
-            <div t-if="this.atlasReceiptLayout and this.atlasReceiptLayout.header_enabled"
+            <div t-if="this.atlasReceiptLayout &amp;&amp; this.atlasReceiptLayout.header_enabled"
                  class="atlas-pos-header text-center pb-1">
                 <div t-if="this.atlasReceiptLayout.title_text"
                      class="atlas-pos-title fw-bolder"
@@ -17,28 +17,28 @@
             </div>
         </xpath>
         <xpath expr="//div[hasclass('after-footer')]" position="after">
-            <div t-if="this.atlasReceiptLayout and this.atlasReceiptLayout.footer_enabled"
+            <div t-if="this.atlasReceiptLayout &amp;&amp; this.atlasReceiptLayout.footer_enabled"
                  class="atlas-pos-footer text-center pt-3"
                  style="white-space: pre-line;"
                  t-out="this.atlasReceiptLayout.footer_text"/>
         </xpath>
         <xpath expr="//div[hasclass('footer-powered-by')]" position="attributes">
-            <attribute name="t-if">not (this.atlasReceiptLayout and not this.atlasReceiptLayout.show_powered_by)</attribute>
+            <attribute name="t-if">!(this.atlasReceiptLayout &amp;&amp; !this.atlasReceiptLayout.show_powered_by)</attribute>
         </xpath>
         <xpath expr="//span[hasclass('text-nowrap')]" position="replace">
             <span class="text-nowrap mw-100"
-                  t-att-style="this.atlasReceiptLayout ? this.atlasReceiptLayout.objects.subtotal.style : ''"
-                  t-out="this.atlasReceiptLayout ? this.atlasReceiptLayout.objects.subtotal.text : 'Subtotal'"/>
+                  t-att-style="this.atlasObjectStyle('subtotal')"
+                  t-out="this.atlasObjectText('subtotal', 'Subtotal')"/>
         </xpath>
         <xpath expr="//span[hasclass('label-total')]" position="replace">
             <span class="label-total"
-                  t-att-style="this.atlasReceiptLayout ? this.atlasReceiptLayout.objects.total.style : ''"
-                  t-out="this.atlasReceiptLayout ? this.atlasReceiptLayout.objects.total.text : 'Total'"/>
+                  t-att-style="this.atlasObjectStyle('total')"
+                  t-out="this.atlasObjectText('total', 'Total')"/>
         </xpath>
         <xpath expr="//span[hasclass('label-change')]" position="replace">
             <span class="label-change"
-                  t-att-style="this.atlasReceiptLayout ? this.atlasReceiptLayout.objects.change.style : ''"
-                  t-out="this.atlasReceiptLayout ? this.atlasReceiptLayout.objects.change.text : 'Change'"/>
+                  t-att-style="this.atlasObjectStyle('change')"
+                  t-out="this.atlasObjectText('change', 'Change')"/>
         </xpath>
     </t>
 </templates>

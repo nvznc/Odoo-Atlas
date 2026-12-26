@@ -3,7 +3,7 @@
 Puente entre **Atlas Formatos** y el **Punto de Venta** de Odoo 19 Community
 para el ticket POS no fiscal.
 
-- **Versión:** `19.0.1.2.0`
+- **Versión:** `19.0.1.3.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `atlas_report_studio`, `point_of_sale`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -63,6 +63,10 @@ odoo-bin server -c odoo.conf -d MI_BASE \
   desplazamiento a las etiquetas equivalentes **Subtotal**, **Total** y
   **Cambio**; el resto de etiquetas de la maqueta de vista previa se conserva
   como contrato visual ampliable.
+- La plantilla OWL del recibo usa expresiones JavaScript puras (`&&`, `!`) y
+  los helpers `atlasReceiptStyle`, `atlasObjectText` y `atlasObjectStyle` del
+  parche de `OrderReceipt`, evitando palabras clave Python (`not`, `and`) que
+  OWL compila como JavaScript inválido.
 - El editor mantiene una marca explícita de cambios pendientes
   (`draftRevision`) para que Guardar y Publicar se activen también al editar
   objetos anidados del spec.

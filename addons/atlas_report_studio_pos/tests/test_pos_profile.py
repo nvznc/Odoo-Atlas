@@ -252,19 +252,34 @@ class TestAtlasReportPosProfile(AtlasReportCommon):
             encoding="utf-8"
         )
         for token in (
+            "this.atlasReceiptStyle",
+            "header_enabled",
+            "footer_enabled",
+            "show_powered_by",
+            "title_text",
+            "footer_text",
+            "atlasObjectText('subtotal'",
+            "atlasObjectText('total'",
+            "atlasObjectText('change'",
+        ):
+            self.assertIn(token, template)
+        for token in (
             "font_stack",
             "font_size",
             "text_color",
             "accent_color",
-            "title_text",
-            "footer_text",
-            "show_powered_by",
-            "objects.subtotal",
-            "objects.total",
-            "objects.change",
+            "atlasReceiptStyle",
+            "atlasObjectText",
+            "atlasObjectStyle",
         ):
-            self.assertIn(token, template)
-        for forbidden in ("pos_ve_fiscal", "veFiscalOutput", "pos_bcv_multi_currency"):
+            self.assertIn(token, receipt_patch)
+        for forbidden in (
+            "pos_ve_fiscal",
+            "veFiscalOutput",
+            "pos_bcv_multi_currency",
+            't-if="not',
+            " and ",
+        ):
             self.assertNotIn(forbidden, template)
         self.assertIn('order?.veFiscalOutput === "fiscal"', helper)
         self.assertIn("normalizeReceiptLayout", helper)

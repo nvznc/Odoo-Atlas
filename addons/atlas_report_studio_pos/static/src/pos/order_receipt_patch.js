@@ -32,4 +32,26 @@ patch(OrderReceipt.prototype, {
             null;
         return resolveReceiptLayout(this.order, layout);
     },
+
+    get atlasReceiptStyle() {
+        const layout = this.atlasReceiptLayout;
+        if (!layout) {
+            return "";
+        }
+        return (
+            `border-top: 6px solid ${layout.accent_color};` +
+            ` color: ${layout.text_color};` +
+            ` font-family: ${layout.font_stack};` +
+            ` font-size: ${layout.font_size}pt;`
+        );
+    },
+
+    atlasObjectText(key, fallback) {
+        const obj = this.atlasReceiptLayout?.objects?.[key];
+        return obj && typeof obj.text === "string" ? obj.text : fallback;
+    },
+
+    atlasObjectStyle(key) {
+        return this.atlasReceiptLayout?.objects?.[key]?.style || "";
+    },
 });

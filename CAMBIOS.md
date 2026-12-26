@@ -3011,3 +3011,59 @@ la vista previa, sin que el navegador solo sombree el texto.
    `pos_kitchen_direct_print`.
 3. WIP, tareas/proyecto o partes de horas.
 4. Variantes legales por localización con pruebas de regresión específicas.
+
+---
+
+## 37. Atlas Formatos: corrección de compilación OWL del recibo POS (2026-12-26)
+
+Se corrige `atlas_report_studio_pos` en versión `19.0.1.3.0` para que la
+plantilla OWL del recibo POS compile correctamente al reimprimir un ticket.
+
+### 37.1 Causa y corrección
+
+- **Error:** `OwlError: Failed to compile template "point_of_sale.OrderReceipt":
+  missing ) after argument list`.
+- **Causa raíz:** la plantilla `order_receipt_atlas.xml` usaba el operador
+  Python `not` en `t-if` y una expresión ternaria larga en `t-att-style`. Odoo
+  compila las plantillas OWL como JavaScript; `not` se transformó en una
+  llamada `ctx['not']...` inválida y el estilo raíz quedó como una expresión
+  frágil.
+- **Corrección:**
+  - se reemplazaron `not`/`and` por operadores JavaScript `!`/`&&` en el XML;
+  - se añadieron los helpers `atlasReceiptStyle`, `atlasObjectText` y
+    `atlasObjectStyle` en `order_receipt_patch.js`;
+  - la plantilla usa `this.atlasReceiptStyle`, `this.atlasObjectText(...)` y
+    `this.atlasObjectStyle(...)` para estilo raíz y etiquetas Subtotal, Total y
+    Cambio;
+  - la prueba estática del contrato OWL verifica los nuevos helpers y prohíbe
+    `not`/`and` en la plantilla.
+- La versión de `atlas_report_studio` se mantiene en `19.0.1.11.0`.
+
+### 37.2 Pruebas realizadas
+
+- Base temporal `odoo_report_test`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **76 pruebas, 0 fallos, 0 errores** (65 del addon principal y 11 del puente
+  POS).
+- `node --check` de los JS del POS, XML, Ruff, `compileall` y prueba de
+  compilación SCSS: OK.
+- Despliegue local en la base `odoo`, regeneración de assets y verificación de
+  que el bundle OWL de `point_of_sale` se recompila sin error al reimprimir el
+  ticket no fiscal.
+
+### 37.3 Archivos modificados
+
+- `addons/atlas_report_studio_pos/__manifest__.py`: versión `19.0.1.3.0`.
+- `addons/atlas_report_studio_pos/static/src/pos/order_receipt_atlas.xml`:
+  expresiones JS válidas y helpers.
+- `addons/atlas_report_studio_pos/static/src/pos/order_receipt_patch.js`:
+  `atlasReceiptStyle`, `atlasObjectText`, `atlasObjectStyle`.
+- `addons/atlas_report_studio_pos/tests/test_pos_profile.py`: contrato OWL
+  actualizado y prohibición de operadores Python.
+- `addons/atlas_report_studio_pos/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 37.4 Pendientes
+
+1. Renderer OWL propio para el cuerpo completo del ticket no fiscal.
+2. WIP, tareas/proyecto o partes de horas.
+3. Variantes legales por localización con pruebas de regresión específicas.
