@@ -258,9 +258,12 @@ resto de Odoo.
 - Los formatos certificados no reproducen todas las variantes de localización
   de Odoo; si necesita una variante legal específica de país, debe certificarse
   su perfil con pruebas de regresión.
-- El ticket POS usa ajustes seguros sobre el recibo OWL (cabecera, pie, color y
-  sello de Odoo); no reemplaza el cuerpo central del recibo para no romper los
-  nodos que heredan `pos_bcv_multi_currency`, `pos_ve_fiscal` u otros addons.
-- La impresión fiscal TFHKA no se modifica desde este editor.
+- El ticket POS usa ajustes seguros sobre el recibo OWL no fiscal (cabecera,
+  pie, color de acento, color de texto, tipografía, tamaño y sello de Odoo);
+  no reemplaza el cuerpo central del recibo para no romper los nodos que
+  heredan `pos_bcv_multi_currency`, `pos_ve_fiscal` u otros addons.
+- El layout POS no se aplica al documento fiscal TFHKA
+  (`veFiscalOutput === "fiscal"`); el ticket térmico no fiscal sí puede
+  personalizarse.
 - La generación PDF depende de `wkhtmltopdf` configurado en Odoo; en modo test
   Odoo puede devolver HTML en lugar de PDF.

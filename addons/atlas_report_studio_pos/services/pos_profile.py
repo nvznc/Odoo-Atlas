@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from odoo.addons.atlas_report_studio.services.profiles import (
@@ -10,6 +11,29 @@ from odoo.addons.atlas_report_studio.services.profiles import (
     ReportProfile,
     register_profile,
 )
+
+HEX_COLOR_RE = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def _safe_color(value: Any, fallback: str) -> str:
+    """Devuelve un color hexadecimal validado o el valor por defecto."""
+    if isinstance(value, str) and HEX_COLOR_RE.match(value):
+        return value.lower()
+    return fallback
+
+
+def _safe_font_family(value: Any) -> str:
+    """Devuelve una tipografía de la lista blanca."""
+    if isinstance(value, str) and value in FONT_FAMILIES:
+        return value
+    return "sans"
+
+
+def _safe_font_size(value: Any) -> int:
+    """Devuelve un tamaño entero entre 8 y 16 o el valor por defecto."""
+    if isinstance(value, int) and not isinstance(value, bool) and 8 <= value <= 16:
+        return value
+    return DEFAULT_STYLE["font_size"]
 
 
 def _section_state(spec: dict[str, Any], key: str) -> tuple[bool, dict[str, Any]]:
@@ -28,6 +52,7 @@ def build_pos_client_payload(spec: dict[str, Any]) -> dict[str, Any]:
     title_text = (header_options.get("title_text") or "").strip()
     subtitle_text = (header_options.get("subtitle_text") or "").strip()
     footer_text = (footer_options.get("footer_text") or "").strip()
+    font_family = _safe_font_family(style.get("font_family"))
     return {
         "enabled": True,
         "header_enabled": bool(header_enabled and (title_text or subtitle_text)),
@@ -36,10 +61,11 @@ def build_pos_client_payload(spec: dict[str, Any]) -> dict[str, Any]:
         "footer_enabled": bool(footer_enabled and footer_text),
         "footer_text": footer_text,
         "show_powered_by": bool(footer_options.get("show_powered_by", True)),
-        "accent_color": style.get("accent_color") or DEFAULT_STYLE["accent_color"],
-        "text_color": style.get("text_color") or DEFAULT_STYLE["text_color"],
-        "font_family": style.get("font_family") or "sans",
-        "font_size": style.get("font_size") or 10,
+        "accent_color": _safe_color(style.get("accent_color"), DEFAULT_STYLE["accent_color"]),
+        "text_color": _safe_color(style.get("text_color"), DEFAULT_STYLE["text_color"]),
+        "font_family": font_family,
+        "font_stack": FONT_FAMILIES[font_family],
+        "font_size": _safe_font_size(style.get("font_size")),
     }
 
 
@@ -160,10 +186,9 @@ class PosReceiptProfile(ReportProfile):
         """Genera la vista previa HTML del ticket con los ajustes de trabajo."""
         payload = build_pos_client_payload(template.spec or {})
         sample = self._sample_values(env, template, payload)
-        font_css = FONT_FAMILIES.get(payload["font_family"], FONT_FAMILIES["sans"])
         html = env["ir.qweb"]._render(
             "atlas_report_studio_pos.pos_preview",
-            {"layout": payload, "sample": sample, "font_css": font_css},
+            {"layout": payload, "sample": sample},
         )
         return str(html)
 

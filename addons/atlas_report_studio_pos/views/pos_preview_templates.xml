@@ -45,10 +45,13 @@
                 <div class="preview-label">Vista previa de ejemplo · ticket POS no fiscal</div>
                 <div class="ticket"
                      t-att-style="'border-top: 7px solid ' + layout['accent_color']
-                                  + '; font-family: ' + font_css
+                                  + '; font-family: ' + layout['font_stack']
+                                  + '; font-size: ' + ('%s' % layout['font_size']) + 'pt'
                                   + '; color: ' + layout['text_color'] + ';'">
                     <div class="pos-header center" t-if="layout['header_enabled']">
-                        <div class="bold" style="font-size: 14px;" t-out="layout['title_text']"/>
+                        <div class="bold"
+                             t-att-style="'color: ' + layout['accent_color'] + '; font-size: ' + ('%s' % (layout['font_size'] + 4)) + 'pt;'"
+                             t-out="layout['title_text']"/>
                         <div t-if="layout['subtitle_text']" class="muted" t-out="layout['subtitle_text']"/>
                     </div>
 

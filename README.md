@@ -36,11 +36,12 @@ Repositorio del proyecto Odoo Atlas.
   versionado, publicación, rollback, auditoría y modo tema visual por CSS para
   reportes no certificados. Ver el
   [README del addon](addons/atlas_report_studio/README.md) y las secciones 24 a
-  33 de
-  [CAMBIOS.md](CAMBIOS.md#33-atlas-formatos-resumen-de-fabricación-mo-overview-2026-12-26).
+  34 de
+  [CAMBIOS.md](CAMBIOS.md#34-atlas-formatos-paridad-real-del-ticket-pos-no-fiscal-2026-12-26).
 - `atlas_report_studio_pos`: puente de Atlas Formatos con el Punto de Venta para
-  el ticket POS no fiscal, con entrega del layout al POS y respaldo offline. Ver
-  el [README del addon](addons/atlas_report_studio_pos/README.md).
+  el ticket POS no fiscal, con paridad visual de color, tipografía y tamaño en
+  el recibo OWL, aislamiento fiscal, entrega del layout al POS y respaldo
+  offline. Ver el [README del addon](addons/atlas_report_studio_pos/README.md).
 - `product_custom_margin`: margen financiero del producto y cálculo por línea
   de compras/facturas (costo unitario, % de ganancia, precio de venta, IVA y
   precio final, todos editables); actualiza costo en Inventario, precio de venta

@@ -1,11 +1,11 @@
 import { PosStore } from "@point_of_sale/app/services/pos_store";
 import { patch } from "@web/core/utils/patch";
 
-const CACHE_PREFIX = "atlas_report_studio.receipt.";
+import { RECEIPT_CACHE_PREFIX, normalizeReceiptLayout } from "./receipt_layout";
 
 function cacheGet(configId) {
     try {
-        const raw = globalThis.localStorage?.getItem(`${CACHE_PREFIX}${configId}`);
+        const raw = globalThis.localStorage?.getItem(`${RECEIPT_CACHE_PREFIX}${configId}`);
         return raw ? JSON.parse(raw) : null;
     } catch {
         return null;
@@ -14,14 +14,13 @@ function cacheGet(configId) {
 
 function cacheSet(configId, layout) {
     try {
-        globalThis.localStorage?.setItem(`${CACHE_PREFIX}${configId}`, JSON.stringify(layout));
+        globalThis.localStorage?.setItem(
+            `${RECEIPT_CACHE_PREFIX}${configId}`,
+            JSON.stringify(layout)
+        );
     } catch {
         // El almacenamiento local puede estar deshabilitado; la vista previa sigue funcionando.
     }
-}
-
-function normalizeLayout(layout) {
-    return layout && layout.enabled ? layout : null;
 }
 
 patch(PosStore.prototype, {
@@ -49,9 +48,10 @@ patch(PosStore.prototype, {
             return;
         }
         let layout = null;
+        let fetched = false;
         try {
             layout = await this.data.call("pos.config", "get_atlas_receipt_layout", [[configId]]);
-            cacheSet(configId, layout);
+            fetched = true;
         } catch (error) {
             layout = cacheGet(configId);
             console.warn(
@@ -59,7 +59,10 @@ patch(PosStore.prototype, {
                 error
             );
         }
-        const normalized = normalizeLayout(layout);
+        const normalized = normalizeReceiptLayout(layout);
+        if (fetched) {
+            cacheSet(configId, normalized || { enabled: false });
+        }
         this.atlasReceiptLayout = normalized;
         if (this.config) {
             this.config.atlasReceiptLayout = normalized;

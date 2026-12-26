@@ -2694,3 +2694,103 @@ reporte original de Fabricación.
 4. El resumen de fabricación certificado no replica las columnas configurables
    del reporte original (replenishments, receipts, unit costs o costos
    comparativos) ni el árbol de reposiciones.
+
+---
+
+## 34. Atlas Formatos: paridad real del ticket POS no fiscal (2026-12-26)
+
+Se amplía `atlas_report_studio_pos` a la versión `19.0.1.1.0` para que el
+recibo OWL real use el mismo contrato visual que la vista previa, con
+normalización de caché local y aislamiento del documento fiscal TFHKA.
+`atlas_report_studio` se mantiene en `19.0.1.9.0`.
+
+### 34.1 Funcionalidad
+
+- **Contrato visual real del recibo OWL:**
+  - `build_pos_client_payload` agrega `font_stack` derivado de la lista blanca
+    de tipografías y valida color de acento, color de texto y tamaño entero
+    entre 8 y 16;
+  - la extensión OWL de `point_of_sale.OrderReceipt` aplica borde de acento,
+    color de texto, tipografía y tamaño en la raíz del recibo, además de
+    cabecera, pie y sello de Odoo ya existentes;
+  - el título de cabecera usa el color de acento y tamaño aumentado;
+  - la vista previa consume `font_stack`, `font_size`, `text_color` y
+    `accent_color` del mismo payload, sin una segunda lógica de tipografía.
+- **Normalización y caché offline:**
+  - nuevo módulo JS `receipt_layout.js` con `normalizeReceiptLayout` y
+    `resolveReceiptLayout`;
+  - los layouts antiguos guardados en `localStorage` se completan con valores
+    por defecto y los valores inválidos se reemplazan;
+  - el POS guarda el layout normalizado en caché y el recibo vuelve a
+    normalizar lo recuperado para tolerar copias antiguas.
+- **Aislamiento fiscal:**
+  - `resolveReceiptLayout` devuelve `null` cuando
+    `order.veFiscalOutput === "fiscal"`;
+  - el ticket térmico no fiscal (`veFiscalOutput === "thermal"`) sí puede usar
+    el layout no fiscal;
+  - no se modifica ningún archivo de `pos_ve_fiscal`,
+    `pos_bcv_multi_currency` ni `pos_kitchen_direct_print`.
+- **Matriz de compatibilidad OWL documentada** en el README del puente POS:
+  - `point_of_sale`: plantilla base y nodos de extensión de Atlas;
+  - `pos_bcv_multi_currency`: conserva sus nodos de totales/pagos en Bs;
+  - `pos_ve_fiscal`: conserva su guardia de recibo térmico, su parche de
+    etiquetas de impuesto y su alerta de estado fiscal;
+  - `pos_kitchen_direct_print`: no hereda `OrderReceipt`.
+
+### 34.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `mrp`, `point_of_sale`,
+  `product_custom_margin`, `atlas_report_studio` y
+  `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **74 pruebas, 0 fallos, 0 errores** (64 del addon principal y 10 del puente
+  POS).
+- Nuevas pruebas POS:
+  - sanitización del payload con colores inválidos, tipografía no permitida,
+    tamaño fuera de rango y booleano como tamaño;
+  - entrega de `font_stack` y defaults del layout;
+  - vista previa con tipografía serif, tamaño 13, texto `#334455`, acento
+    `#aabbcc` y título a 17;
+  - contrato estático de la plantilla OWL y guardia fiscal en JS.
+- Pruebas de humo UI con Edge headless (etiqueta `atlas_report_ui`, excluida
+  del CI estándar): **2 pruebas, 0 fallos**.
+- `node --check` de `receipt_layout.js`, `order_receipt_patch.js` y
+  `pos_store_patch.js`: OK.
+- Prueba manual con Node de `normalizeReceiptLayout` y `resolveReceiptLayout`:
+  layout antiguo completado, valores inválidos reemplazados, layout fiscal
+  descartado y layout térmico no fiscal permitido.
+- Ruff check y format check, parseo XML, JSON, YAML y `compileall`: OK.
+
+### 34.3 Archivos modificados
+
+- `addons/atlas_report_studio_pos/__manifest__.py`: versión `19.0.1.1.0` y
+  descripción actualizada.
+- `addons/atlas_report_studio_pos/services/pos_profile.py`: `font_stack`,
+  sanitización de colores/tipografía/tamaño y vista previa con el mismo
+  contrato.
+- `addons/atlas_report_studio_pos/static/src/pos/receipt_layout.js`: nuevo
+  helper de normalización y resolución fiscal.
+- `addons/atlas_report_studio_pos/static/src/pos/order_receipt_patch.js`: usa
+  el helper y normaliza layouts de caché.
+- `addons/atlas_report_studio_pos/static/src/pos/pos_store_patch.js`: guarda el
+  layout normalizado en caché.
+- `addons/atlas_report_studio_pos/static/src/pos/order_receipt_atlas.xml`:
+  estilos de texto, tipografía, tamaño, acento y título.
+- `addons/atlas_report_studio_pos/views/pos_preview_templates.xml`: paridad de
+  tipografía, tamaño, colores y título con el recibo OWL.
+- `addons/atlas_report_studio_pos/tests/test_pos_profile.py`: nuevas pruebas de
+  payload, vista previa y contrato OWL/fiscal.
+- `addons/atlas_report_studio_pos/README.md`,
+  `addons/atlas_report_studio/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 34.4 Pendientes
+
+1. **Lote 35 condicionado:** evaluar un renderer OWL propio que reemplace el
+   cuerpo del ticket no fiscal solo con inclusión aditiva y pruebas conjuntas
+   con `pos_bcv_multi_currency`, `pos_ve_fiscal` y
+   `pos_kitchen_direct_print`.
+2. Otros documentos de módulos instalados en producción: WIP, tareas/proyecto o
+   partes de horas.
+3. Certificar variantes legales por localización con pruebas de regresión
+   específicas.

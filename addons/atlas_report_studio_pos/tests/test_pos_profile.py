@@ -1,6 +1,15 @@
 """Pruebas del perfil de ticket POS no fiscal de Atlas Formatos."""
 
+from pathlib import Path
+
+from odoo.addons.atlas_report_studio.services.profiles import (
+    DEFAULT_STYLE,
+    FONT_FAMILIES,
+)
 from odoo.addons.atlas_report_studio.tests.common import AtlasReportCommon
+from odoo.addons.atlas_report_studio_pos.services.pos_profile import (
+    build_pos_client_payload,
+)
 from odoo.exceptions import ValidationError
 from odoo.tests import tagged
 
@@ -22,10 +31,19 @@ class TestAtlasReportPosProfile(AtlasReportCommon):
         accent="#112233",
         header_enabled=True,
         footer_enabled=True,
+        text_color=None,
+        font_family=None,
+        font_size=None,
     ):
         """Construye una especificación POS con los ajustes indicados."""
         spec = self._default_spec(PROFILE, VARIANT)
         spec["style"]["accent_color"] = accent
+        if text_color is not None:
+            spec["style"]["text_color"] = text_color
+        if font_family is not None:
+            spec["style"]["font_family"] = font_family
+        if font_size is not None:
+            spec["style"]["font_size"] = font_size
         for section in spec["sections"]:
             if section["key"] == "header":
                 section["enabled"] = header_enabled
@@ -105,6 +123,10 @@ class TestAtlasReportPosProfile(AtlasReportCommon):
         self.assertEqual(layout["footer_text"], "Cambios y devoluciones dentro de 24 horas")
         self.assertFalse(layout["show_powered_by"])
         self.assertEqual(layout["accent_color"], "#112233")
+        self.assertEqual(layout["text_color"], DEFAULT_STYLE["text_color"])
+        self.assertEqual(layout["font_family"], "sans")
+        self.assertEqual(layout["font_stack"], FONT_FAMILIES["sans"])
+        self.assertEqual(layout["font_size"], DEFAULT_STYLE["font_size"])
         # Edición sin publicar: el POS sigue recibiendo la versión publicada.
         draft_spec = self._make_pos_spec(title="TEXTO BORRADOR", footer="PIE BORRADOR")
         template.editor_save(draft_spec)
@@ -158,6 +180,90 @@ class TestAtlasReportPosProfile(AtlasReportCommon):
         self.assertNotIn("<script>alert(1)</script>", html)
         self.assertIn("#0a7f5a", html)
         self.assertIn("POS/00042", html)
+
+    def test_pos_payload_sanitizes_style_and_exposes_font_stack(self):
+        """El layout POS entrega un stack permitido y descarta valores inválidos."""
+        payload = build_pos_client_payload(
+            {
+                "style": {
+                    "accent_color": "#AABBCC",
+                    "text_color": "#334455",
+                    "font_family": "serif",
+                    "font_size": 13,
+                },
+                "sections": [],
+            }
+        )
+        self.assertEqual(payload["accent_color"], "#aabbcc")
+        self.assertEqual(payload["text_color"], "#334455")
+        self.assertEqual(payload["font_family"], "serif")
+        self.assertEqual(payload["font_stack"], FONT_FAMILIES["serif"])
+        self.assertEqual(payload["font_size"], 13)
+        invalid = build_pos_client_payload(
+            {
+                "style": {
+                    "accent_color": "red; background:url(javascript:alert(1))",
+                    "text_color": "url(javascript:alert(1))",
+                    "font_family": "Comic Sans MS",
+                    "font_size": 99,
+                },
+                "sections": [],
+            }
+        )
+        self.assertEqual(invalid["accent_color"], DEFAULT_STYLE["accent_color"])
+        self.assertEqual(invalid["text_color"], DEFAULT_STYLE["text_color"])
+        self.assertEqual(invalid["font_family"], "sans")
+        self.assertEqual(invalid["font_stack"], FONT_FAMILIES["sans"])
+        self.assertEqual(invalid["font_size"], DEFAULT_STYLE["font_size"])
+        boolean_size = build_pos_client_payload({"style": {"font_size": True}, "sections": []})
+        self.assertEqual(boolean_size["font_size"], DEFAULT_STYLE["font_size"])
+
+    def test_pos_preview_uses_typography_color_and_title_style(self):
+        """La vista previa aplica el mismo contrato visual que el recibo OWL."""
+        template = self._make_pos_template(
+            title="TICKET TIPOGRAFIA",
+            text_color="#334455",
+            font_family="serif",
+            font_size=13,
+            accent="#aabbcc",
+        )
+        html = template.get_visual_preview_html()
+        self.assertIn("Georgia", html)
+        self.assertIn("Times New Roman", html)
+        self.assertIn("13pt", html)
+        self.assertIn("17pt", html)
+        self.assertIn("#334455", html)
+        self.assertIn("color: #aabbcc", html)
+        self.assertNotIn("Helvetica Neue", html)
+
+    def test_pos_owl_contract_is_wired_and_fiscal_safe(self):
+        """El recibo OWL consume el contrato completo y aísla el documento fiscal."""
+        addon_dir = Path(__file__).resolve().parents[1]
+        template = (addon_dir / "static/src/pos/order_receipt_atlas.xml").read_text(
+            encoding="utf-8"
+        )
+        helper = (addon_dir / "static/src/pos/receipt_layout.js").read_text(encoding="utf-8")
+        receipt_patch = (addon_dir / "static/src/pos/order_receipt_patch.js").read_text(
+            encoding="utf-8"
+        )
+        for token in (
+            "font_stack",
+            "font_size",
+            "text_color",
+            "accent_color",
+            "title_text",
+            "footer_text",
+            "show_powered_by",
+        ):
+            self.assertIn(token, template)
+        for forbidden in ("pos_ve_fiscal", "veFiscalOutput", "pos_bcv_multi_currency"):
+            self.assertNotIn(forbidden, template)
+        self.assertIn('order?.veFiscalOutput === "fiscal"', helper)
+        self.assertIn("normalizeReceiptLayout", helper)
+        self.assertIn("RECEIPT_FONT_STACKS", helper)
+        self.assertIn("resolveReceiptLayout", receipt_patch)
+        self.assertNotIn("pos_ve_fiscal", helper)
+        self.assertNotIn("pos_ve_fiscal", receipt_patch)
 
     def test_pos_spec_validation_and_disabled_sections(self):
         """Límites de texto, secciones deshabilitadas y opciones por defecto."""

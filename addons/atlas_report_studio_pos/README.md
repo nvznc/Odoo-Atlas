@@ -3,7 +3,7 @@
 Puente entre **Atlas Formatos** y el **Punto de Venta** de Odoo 19 Community
 para el ticket POS no fiscal.
 
-- **Versión:** `19.0.1.0.0`
+- **Versión:** `19.0.1.1.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `atlas_report_studio`, `point_of_sale`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -26,8 +26,9 @@ odoo-bin server -c odoo.conf -d MI_BASE \
 
 1. Abra **Atlas Formatos → Editor de formatos** y cree un formato del perfil
    **Ticket de punto de venta (no fiscal)**.
-2. Ajuste cabecera (título y subtítulo), pie, visibilidad de «Powered by Odoo»
-   y color de acento. La vista previa usa datos de ejemplo.
+2. Ajuste cabecera (título y subtítulo), pie, visibilidad de «Powered by Odoo»,
+   color de acento, color de texto, tipografía y tamaño. La vista previa usa
+   datos de ejemplo y el mismo contrato visual que el recibo OWL.
 3. Pulse **Publicar**.
 4. Opcionalmente, en **Punto de venta → Configuración → Formato de ticket POS
    (Atlas)** seleccione el formato. Si se deja vacío, se usa el formato
@@ -39,17 +40,37 @@ odoo-bin server -c odoo.conf -d MI_BASE \
 - El POS consulta `pos.config.get_atlas_receipt_layout` al cargar los datos del
   servidor. El layout publicado se guarda en `localStorage` por punto de venta
   para conservar el formato si el POS queda sin conexión.
-- El layout solo contiene opciones validadas: textos, booleanos y color
-  hexadecimal.
-- La extensión OWL de `point_of_sale.OrderReceipt` agrega cabecera antes de
-  `ReceiptHeader`, pie después de `after-footer`, borde superior de acento y
-  oculta el sello de Odoo si se configura.
-- No se reemplaza el cuerpo central del recibo. Los nodos que heredan
-  `pos_bcv_multi_currency` (totales y pagos en Bs) y `pos_ve_fiscal` (recibo no
-  fiscal y modo térmico) siguen presentes.
-- **La emisión fiscal TFHKA no se toca.** El editor aplica al ticket no fiscal,
-  a la vista previa HTML y al render del recibo OWL usado por la impresión no
-  fiscal.
+- El layout solo contiene opciones validadas: textos, booleanos, colores
+  hexadecimales, tipografía de lista blanca, `font_stack` derivado de esa lista
+  y tamaño entero entre 8 y 16.
+- La extensión OWL de `point_of_sale.OrderReceipt` aplica en el recibo:
+  - borde superior con el color de acento;
+  - color de texto, familia tipográfica y tamaño;
+  - cabecera adicional antes de `ReceiptHeader`, con título en color de acento;
+  - pie adicional después de `after-footer`;
+  - ocultación del sello de Odoo si se configura.
+- `receipt_layout.js` normaliza los layouts antes de usarlos: completa valores
+  por defecto para layouts antiguos guardados en `localStorage` y descarta
+  colores, tipografías o tamaños inválidos. La vista previa y el recibo OWL
+  consumen el mismo `font_stack`, `font_size`, `text_color` y `accent_color`.
+- **Aislamiento fiscal:** `resolveReceiptLayout` devuelve `null` cuando
+  `order.veFiscalOutput === "fiscal"`, por lo que el documento fiscal TFHKA no
+  recibe los estilos de Atlas. El ticket térmico no fiscal
+  (`order.veFiscalOutput === "thermal"`) sí puede usar el layout no fiscal.
+- No se reemplaza el cuerpo central del recibo.
+
+### 3.1 Matriz de compatibilidad OWL
+
+| Addon | Herencia sobre `OrderReceipt` | Nodos que modifica | Efecto del layout Atlas |
+|---|---|---|---|
+| `point_of_sale` | Plantilla base | `.pos-receipt`, `ReceiptHeader`, `after-footer`, `footer-powered-by` | Estilos en raíz, cabecera/pie aditivos y sello |
+| `pos_bcv_multi_currency` | `order_receipt.xml` extensión | Después de `receipt-total`, dentro de `paymentlines`, después de `receipt-change` | Intacto; no se reemplaza el cuerpo |
+| `pos_ve_fiscal` | `order_receipt_patch.js` y `thermal_receipt.xml` | `doesAnyOrderlineHaveTaxLabel`, dentro de `.pos-receipt`, atributo de `.pos-receipt-taxes` | Intacto; el documento fiscal queda excluido y el térmico no fiscal permitido |
+| `pos_kitchen_direct_print` | No hereda `OrderReceipt` | — | Sin cambios |
+
+- **La emisión fiscal TFHKA no se toca.** El editor aplica solo al ticket no
+  fiscal, a la vista previa HTML y al render OWL no fiscal; ningún archivo de
+  `pos_ve_fiscal` ni `pos_bcv_multi_currency` se modifica.
 
 ## 4. Pruebas
 
@@ -61,7 +82,10 @@ odoo-bin server -c odoo.conf -d MI_BASE \
 
 Cubre disponibilidad del perfil en el editor, publicación y entrega del layout,
 edición sin publicar, selección explícita por POS, prioridad, archivo,
-desactivación de secciones, límites de texto y escape de la vista previa.
+desactivación de secciones, límites de texto, escape de la vista previa,
+sanitización del payload (`font_stack`, tamaño y colores), paridad tipográfica
+de la vista previa y contrato estático de la plantilla OWL con aislamiento
+fiscal.
 
 ## 5. Limitaciones conocidas
 
@@ -74,3 +98,8 @@ desactivación de secciones, límites de texto y escape de la vista previa.
   recarga.
 - La vista previa del editor es una representación HTML con datos de ejemplo;
   el recibo definitivo lo renderiza Odoo POS en el navegador.
+- El layout no reemplaza el cuerpo central del recibo ni rediseña líneas,
+  impuestos, pagos o totales; eso queda para un renderer OWL propio coordinado
+  con los addons que heredan `OrderReceipt`.
+- El layout no se aplica al documento fiscal TFHKA (`veFiscalOutput ===
+  "fiscal"`). El ticket térmico no fiscal sí puede personalizarse.
