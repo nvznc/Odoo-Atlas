@@ -5,7 +5,7 @@ Permite diseñar la presentación de facturas, notas de crédito, presupuestos,
 órdenes de venta, solicitudes de cotización y órdenes de compra con vista previa
 real, versionado, publicación y rollback, sin escribir QWeb ni código.
 
-- **Versión:** `19.0.1.2.0`
+- **Versión:** `19.0.1.3.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `web`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -52,7 +52,9 @@ instalado. El perfil de ticket POS se instala con el addon puente
 | `purchase.quotation` | RFQ corto sin precios | `purchase.report_purchasequotation` | Descripción, fecha esperada y cantidad |
 | `stock.delivery` | Remisión / nota de entrega, comprobante de recepción | `stock.report_deliveryslip` | Variantes por tipo de operación (salida/entrada); cantidades, lote/serie en entregas validadas, backorders y firmas |
 | `stock.picking` | Operaciones de picking | `stock.report_picking` | Productos, demanda, hecho, ubicaciones origen/destino e instrucciones |
+| `stock.return` | Comprobante de devolución | `stock.report_return_document` | Dirección de devolución, código de barras e instrucciones editables para el paquete |
 | `account.payment` | Recibo de pago (cobro), recibo de pago (egreso) | `account.report_payment_receipt` | Importe destacado, método, diario, concepto y facturas conciliadas |
+| `account.statement` | Estado de cuenta bancario, estado de cuenta de caja | `account.report_statement` | Diario, cuenta, saldos inicial/final y movimientos con importe y contraparte |
 | `pos.receipt` | Ticket POS no fiscal | Componente OWL `point_of_sale.OrderReceipt` | Se instala con `atlas_report_studio_pos`; ver su README |
 | `theme.generic` | Tema visual por CSS | Cualquier reporte documental no certificado y elegible | Conserva intacta la plantilla QWeb original y todas sus herencias |
 
@@ -174,8 +176,9 @@ La suite se ejecuta en CI con `account`, `sale_management`, `purchase_stock`,
   borrador frente a producción, prioridad, archivo, duplicado, versiones y
   limpieza de acciones técnicas;
 - perfiles de inventario y pagos: remisión/recepción por tipo de operación,
-  entrega validada con lote/serie, opciones de columnas, picking operations y
-  recibos de cobro/egreso;
+  entrega validada con lote/serie, opciones de columnas, picking operations,
+  comprobante de devolución con código de barras, recibos de cobro/egreso y
+  estados de cuenta bancarios con saldos y movimientos;
 - perfil POS: especificación, entrega al POS, prioridad, archivo y vista previa.
 
 La prueba `TestAtlasReportUI` (etiqueta `atlas_report_ui`) abre el editor en un

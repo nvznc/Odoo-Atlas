@@ -2133,3 +2133,92 @@ admitían modo tema.
    específicas.
 4. La remisión certificada y las operaciones de picking no replican las
    agrupaciones avanzadas de paquetes del reporte original de Odoo.
+
+---
+
+## 27. Atlas Formatos: estados de cuenta y comprobantes de devolución (2026-12-25)
+
+Se amplía `atlas_report_studio` a la versión `19.0.1.3.0` con dos perfiles
+certificados adicionales para documentos de contabilidad e inventario.
+
+### 27.1 Funcionalidad
+
+- **`account.statement` — Estados de cuenta (Contabilidad):**
+  - variantes `bank` (**Estado de cuenta bancario**) y `cash` (**Estado de
+    cuenta de caja**) según `journal_id.type`;
+  - cabecera, datos del diario (diario, cuenta bancaria, código y fecha),
+    resumen de saldo inicial/final con fechas de primer/último movimiento y
+    tabla de movimientos con fecha, referencia, contraparte, banco relacionado,
+    cuenta e importe;
+  - los importes negativos se muestran en rojo (`text-danger`) y se conserva la
+    cuenta y referencia de cada línea;
+  - opciones de secciones y texto adicional.
+- **`stock.return` — Comprobantes de devolución (Inventario):**
+  - variante `return` sobre `stock.report_return_document`;
+  - cabecera, dirección de devolución (proveedor para entradas o almacén para
+    salidas), datos del documento (documento, origen, fecha, operador), código
+    de barras del picking e instrucciones editables para incluir en el paquete;
+  - el texto de instrucciones se puede personalizar por formato (hasta 600
+    caracteres) o desactivar junto con el código de barras.
+- Ambos perfiles usan el mismo motor seguro y el ciclo completo: vista previa
+  con documento real, PDF de trabajo, publicación transaccional con render de
+  prueba, versiones inmutables, rollback, prioridad, archivo, duplicado,
+  auditoría y aislamiento por compañía.
+- El catálogo los muestra como certificados; el estado de cuenta no aparece en
+  el catálogo porque su acción original no está enlazada a un modelo, pero sí
+  está disponible en el selector de perfiles del editor.
+- Ajustes del wrapper común:
+  - el idioma del documento ya no exige `partner_id` en todos los modelos
+    (estados de cuenta no lo tienen);
+  - la cabecera común solo evalúa `state` si el modelo tiene ese campo;
+  - los estilos del documento incluyen el resumen de estado de cuenta y el
+    bloque de código de barras.
+- Estilos y plantillas seguros: el perfil de devolución usa una expresión de
+  contacto válida de Odoo con `t-field` y el texto de instrucciones se escapa.
+
+### 27.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `point_of_sale`,
+  `product_custom_margin`, `atlas_report_studio` y `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **65 pruebas, 0 fallos, 0 errores** (58 del addon principal y 7 del puente
+  POS).
+- Nuevas pruebas: compilación por defecto de todos los perfiles nuevos,
+  creación/publicación/render de estado de cuenta bancario con saldos y
+  movimientos positivos/negativos, comprobante de devolución con dirección,
+  código de barras e instrucciones por defecto y personalizadas, y catálogo
+  certificado sin opción de tema.
+- Pruebas de humo UI con Edge headless (etiqueta `atlas_report_ui`, excluida
+  del CI estándar): **2 pruebas, 0 fallos**.
+- Ruff check, Ruff format check, `node --check`, parseo XML y `compileall`: OK.
+- CI de GitHub: workflow existente ejecuta las pruebas nuevas con
+  `/atlas_report_studio`.
+
+### 27.3 Archivos modificados
+
+- `addons/atlas_report_studio/__manifest__.py`: versión `19.0.1.3.0`.
+- `addons/atlas_report_studio/services/profiles.py`: perfiles
+  `AccountStatementProfile` y `StockReturnProfile`, cabecera tolerante a
+  modelos sin `state`, textos y registro.
+- `addons/atlas_report_studio/services/compiler.py`: idioma opcional sin
+  `partner_id`, estilos de resumen de estado de cuenta y código de barras.
+- `addons/atlas_report_studio/tests/test_operation_profiles.py`: casos de
+  estado de cuenta y devolución.
+- `addons/atlas_report_studio/tests/test_compiler.py`: variantes nuevas en la
+  compilación por defecto.
+- `addons/atlas_report_studio/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 27.4 Pendientes
+
+1. Evaluar perfiles certificados adicionales según los módulos instalados en
+   producción: reporte de recepción, requisición de compra, orden de
+   producción, reparación, gastos, partes de horas o detalle de ventas POS.
+2. Evaluar un renderer OWL propio para rediseño completo del ticket POS,
+   coordinado con `pos_bcv_multi_currency`, `pos_ve_fiscal` y los demás addons
+   que heredan `point_of_sale.OrderReceipt`.
+3. Certificar variantes legales por localización con pruebas de regresión
+   específicas.
+4. El estado de cuenta certificado usa el layout externo de compañía en lugar
+   del layout interno del reporte original; si se requiere membrete interno,
+   debe ajustarse el perfil.

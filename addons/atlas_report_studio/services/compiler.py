@@ -127,7 +127,10 @@ def _build_qweb(profile: Any) -> str:
     header_setup = profile.render_header_setup()
     return f"""<t t-call="web.html_container">
     <t t-foreach="docs" t-as="o">
-        <t t-set="lang" t-value="(o.partner_id.lang if o.partner_id else env.lang) or env.lang"/>
+        <t t-set="lang" t-value="env.lang"/>
+        <t t-if="'partner_id' in o._fields and o.partner_id and o.partner_id.lang">
+            <t t-set="lang" t-value="o.partner_id.lang"/>
+        </t>
         <t t-set="o" t-value="o.with_context(lang=lang)"/>
         <t t-set="company" t-value="o.company_id"/>
         <t t-set="forced_vat"
@@ -249,6 +252,11 @@ def _build_css(style: dict[str, Any]) -> str:
   text-transform: uppercase; letter-spacing: 0.4px;
 }}
 .atlas-doc .atlas-amount-value {{ color: {accent}; font-size: {size + 6}pt; font-weight: bold; }}
+.atlas-doc .atlas-statement-summary {{ width: 70%; margin-left: 30%; border-collapse: collapse; }}
+.atlas-doc .atlas-statement-summary td {{
+  padding: 5px 7px; border-bottom: 1px solid {border};
+}}
+.atlas-doc .atlas-barcode {{ text-align: center; margin-top: 8px; }}
 .atlas-doc .atlas-custom-text {{ white-space: pre-line; }}
 .atlas-doc .atlas-empty {{ color: {muted}; }}
 .atlas-doc .atlas-signature-image {{ max-height: 110px; max-width: 230px; }}

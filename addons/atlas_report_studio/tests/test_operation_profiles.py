@@ -6,7 +6,9 @@ from .common import AtlasReportCommon
 
 DELIVERY_ACTION = "stock.action_report_delivery"
 PICKING_ACTION = "stock.action_report_picking"
+RETURN_ACTION = "stock.return_label_report"
 PAYMENT_ACTION = "account.action_report_payment_receipt"
+STATEMENT_ACTION = "account.action_report_account_statement"
 
 
 @tagged("post_install", "-at_install")
@@ -149,15 +151,96 @@ class TestAtlasReportOperations(AtlasReportCommon):
         self.assertIn("Pago proveedor Atlas", outbound_html)
         self.assertIn("Proveedor", outbound_html)
 
+    def _make_statement(self):
+        """Crea un estado de cuenta bancario con dos movimientos."""
+        statement = self.env["account.bank.statement"].create(
+            {
+                "name": "EST/ATLAS/001",
+                "date": "2026-12-25",
+                "balance_start": 1000.0,
+                "balance_end_real": 1450.5,
+                "journal_id": self.company_data["default_journal_bank"].id,
+            }
+        )
+        self.env["account.bank.statement.line"].create(
+            {
+                "statement_id": statement.id,
+                "date": "2026-12-25",
+                "payment_ref": "Depósito cliente Atlas",
+                "partner_id": self.partner_a.id,
+                "amount": 500.5,
+            }
+        )
+        self.env["account.bank.statement.line"].create(
+            {
+                "statement_id": statement.id,
+                "date": "2026-12-25",
+                "payment_ref": "Comisión bancaria Atlas",
+                "amount": -50.0,
+            }
+        )
+        return statement
+
+    def test_account_statement_profile(self):
+        """El estado de cuenta certificado muestra diario, saldos y movimientos."""
+        statement = self._make_statement()
+        template = self._make_template("account.statement", "bank", title="ESTADO CUENTA ATLAS")
+        template.action_publish(test_res_id=statement.id)
+        html = self._render_html(STATEMENT_ACTION, statement)
+        self.assertIn("ESTADO CUENTA ATLAS", html)
+        self.assertIn(statement.name, html)
+        self.assertIn(statement.journal_id.display_name, html)
+        self.assertIn("Saldo inicial", html)
+        self.assertIn("Saldo final", html)
+        self.assertIn("Depósito cliente Atlas", html)
+        self.assertIn("Comisión bancaria Atlas", html)
+        self.assertIn(self.partner_a.name, html)
+        self.assertIn("text-danger", html)
+        self.assertIn("atlas-statement-summary", html)
+
+    def test_stock_return_profile(self):
+        """El comprobante de devolución muestra dirección, código de barras e instrucciones."""
+        picking = self._make_picking("incoming", confirm=True)
+        template = self._make_template("stock.return", "return", title="DEVOLUCION ATLAS")
+        template.action_publish(test_res_id=picking.id)
+        html = self._render_html(RETURN_ACTION, picking)
+        self.assertIn("DEVOLUCION ATLAS", html)
+        self.assertIn(picking.name, html)
+        self.assertIn(self.partner_a.name, html)
+        self.assertIn("Dirección de devolución", html)
+        self.assertIn("Coloque este documento dentro de su paquete de devolución.", html)
+        self.assertIn("atlas-barcode", html)
+        spec = self._default_spec("stock.return", "return", "DEVOLUCION SIMPLE")
+        for section in spec["sections"]:
+            if section["key"] == "instructions":
+                section["options"]["text"] = "Incluya la factura original en el paquete."
+            elif section["key"] == "barcode":
+                section["enabled"] = False
+        simple = self._make_template("stock.return", "return", spec=spec, priority=50)
+        simple.action_publish(test_res_id=picking.id)
+        html = self._render_html(RETURN_ACTION, picking)
+        self.assertIn("DEVOLUCION SIMPLE", html)
+        self.assertIn("Incluya la factura original en el paquete.", html)
+        self.assertNotIn('class="atlas-barcode"', html)
+
     def test_new_profiles_are_certified_and_not_offered_as_theme(self):
         """Los nuevos perfiles aparecen certificados en el catálogo y sin opción de tema."""
         data = self.env["atlas.report.template"].editor_bootstrap()
         codes = {profile["code"] for profile in data["profiles"]}
-        self.assertTrue({"stock.delivery", "stock.picking", "account.payment"}.issubset(codes))
+        self.assertTrue(
+            {
+                "stock.delivery",
+                "stock.picking",
+                "stock.return",
+                "account.payment",
+                "account.statement",
+            }.issubset(codes)
+        )
         catalog = {item["report_name"]: item for item in data["catalog"]}
         for report_name in (
             "stock.report_deliveryslip",
             "stock.report_picking",
+            "stock.report_return_document",
             "account.report_payment_receipt",
         ):
             item = catalog[report_name]

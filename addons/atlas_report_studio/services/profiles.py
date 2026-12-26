@@ -469,8 +469,8 @@ class ReportProfile:
       <div class="atlas-doc-name"><span t-out="o.name or o.display_name"/></div>
     </td>
     <td class="atlas-header-side">
-      <div t-if="o.state == 'draft'" class="atlas-badge">{draft}</div>
-      <div t-if="o.state in ('cancel', 'canceled')"
+      <div t-if="'state' in o._fields and o.state == 'draft'" class="atlas-badge">{draft}</div>
+      <div t-if="'state' in o._fields and o.state in ('cancel', 'canceled')"
            class="atlas-badge atlas-badge-cancel">{cancelled}</div>
     </td>
   </tr></table>
@@ -2167,6 +2167,312 @@ class AccountPaymentProfile(ReportProfile):
 """
 
 
+class AccountStatementProfile(ReportProfile):
+    """Estados de cuenta bancarios y de caja."""
+
+    code = "account.statement"
+    name = "Estados de cuenta (Contabilidad)"
+    area = "Contabilidad"
+    model = "account.bank.statement"
+    source_report_names = ("account.report_statement",)
+    variants = (
+        {
+            "code": "bank",
+            "label": "Estado de cuenta bancario",
+            "title": "Estado de cuenta bancario",
+        },
+        {
+            "code": "cash",
+            "label": "Estado de cuenta de caja",
+            "title": "Estado de cuenta de caja",
+        },
+    )
+    labels = {
+        "journal": ("Diario", "Diario"),
+        "bank_account": ("Cuenta bancaria", "Cuenta bancaria"),
+        "journal_code": ("Código", "Código"),
+        "date": ("Fecha", "Fecha"),
+        "starting_balance": ("Saldo inicial", "Saldo inicial"),
+        "ending_balance": ("Saldo final", "Saldo final"),
+        "line_date": ("Fecha", "Fecha"),
+        "reference": ("Referencia", "Referencia"),
+        "counterpart": ("Contraparte", "Contraparte"),
+        "account_number": ("Cuenta", "Cuenta"),
+        "amount": ("Importe", "Importe"),
+        "no_lines": ("Sin movimientos", "Sin movimientos para mostrar."),
+    }
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título y nombre del estado."},
+        {"key": "account", "label": "Datos del diario", "help": "Diario, cuenta, código y fecha."},
+        {
+            "key": "balances",
+            "label": "Saldos",
+            "help": "Saldo inicial y saldo final con sus fechas.",
+        },
+        {"key": "lines", "label": "Movimientos", "help": "Detalle de líneas del estado de cuenta."},
+    )
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """La variante coincide con el tipo de diario (banco o caja)."""
+        return (
+            source_report_name == "account.report_statement"
+            and bool(doc.journal_id)
+            and doc.journal_id.type == variant_code
+        )
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Coincidencia por tipo de diario para vista previa y publicación."""
+        return bool(doc.journal_id) and doc.journal_id.type == variant_code
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Estados de cuenta de la compañía para el tipo de diario indicado."""
+        return (
+            env["account.bank.statement"]
+            .sudo()
+            .search(
+                [
+                    ("company_id", "=", company.id),
+                    ("journal_id.type", "=", variant_code),
+                ],
+                order="id desc",
+                limit=limit,
+            )
+        )
+
+    def render_section(self, key: str, options: dict[str, Any]) -> str:
+        """Genera cada sección del estado de cuenta."""
+        if key == "header":
+            return self._header_xml()
+        if key == "account":
+            cells = [
+                (self._label("journal", "Diario"), self._text_value("o.journal_id.display_name")),
+                (
+                    self._label("bank_account", "Cuenta bancaria"),
+                    self._text_value("o.journal_id.bank_account_id.display_name"),
+                ),
+                (self._label("journal_code", "Código"), self._text_value("o.journal_id.code")),
+                (self._label("date", "Fecha"), self._date_value("o.date")),
+            ]
+            return self._meta_xml(cells)
+        if key == "balances":
+            return self._balances_xml()
+        if key == "lines":
+            return self._lines_xml()
+        return super().render_section(key, options)
+
+    def _balances_xml(self) -> str:
+        starting = esc(self._label("starting_balance", "Saldo inicial"))
+        ending = esc(self._label("ending_balance", "Saldo final"))
+        return f"""
+<table class="atlas-statement-summary">
+  <tr>
+    <td><strong>{starting}</strong></td>
+    <td>
+      <span t-if="o.line_ids"
+            t-out="o.line_ids.sorted(lambda line: line.date)[0].date"
+            t-options='{{"widget": "date"}}'/>
+      <span t-else="" class="atlas-empty">—</span>
+    </td>
+    <td class="text-end"><strong><span t-field="o.balance_start"/></strong></td>
+  </tr>
+  <tr>
+    <td><strong>{ending}</strong></td>
+    <td>
+      <span t-if="o.line_ids"
+            t-out="o.line_ids.sorted(lambda line: line.date)[-1].date"
+            t-options='{{"widget": "date"}}'/>
+      <span t-else="" class="atlas-empty">—</span>
+    </td>
+    <td class="text-end"><strong><span t-field="o.balance_end_real"/></strong></td>
+  </tr>
+</table>
+"""
+
+    def _lines_xml(self) -> str:
+        line_date = esc(self._label("line_date", "Fecha"))
+        reference = esc(self._label("reference", "Referencia"))
+        counterpart = esc(self._label("counterpart", "Contraparte"))
+        account_number = esc(self._label("account_number", "Cuenta"))
+        amount = esc(self._label("amount", "Importe"))
+        empty = esc(self._label("no_lines", "Sin movimientos para mostrar."))
+        return f"""
+<t t-set="atlas_lines" t-value="o.line_ids"/>
+<table class="table atlas-lines">
+  <thead><tr>
+    <th class="text-start">{line_date}</th>
+    <th class="text-start">{reference}</th>
+    <th class="text-start">{counterpart}</th>
+    <th class="text-start">{account_number}</th>
+    <th class="text-end">{amount}</th>
+  </tr></thead>
+  <tbody>
+    <tr t-if="not atlas_lines">
+      <td colspan="5" class="text-center atlas-empty">{empty}</td>
+    </tr>
+    <tr t-foreach="atlas_lines" t-as="line">
+      <td class="text-nowrap"><span t-field="line.date" t-options='{{"widget": "date"}}'/></td>
+      <td><span t-field="line.payment_ref"/></td>
+      <td>
+        <span t-if="line.partner_id" t-out="line.partner_id.name"/>
+        <span t-if="line.partner_bank_id and line.partner_bank_id.partner_id != line.partner_id"
+              class="atlas-note">
+          (<t t-out="line.partner_bank_id.partner_id.name"/>)
+        </span>
+      </td>
+      <td>
+        <span t-if="line.partner_bank_id or line.account_number"
+              t-out="line.account_number or line.partner_bank_id.acc_number"/>
+      </td>
+      <td class="text-end text-nowrap">
+        <span t-att-class="'text-danger' if line.amount &lt; 0 else ''"
+              t-field="line.amount"/>
+      </td>
+    </tr>
+  </tbody>
+</table>
+"""
+
+
+class StockReturnProfile(ReportProfile):
+    """Comprobante de devolución para paquetes de retorno."""
+
+    code = "stock.return"
+    name = "Comprobantes de devolución (Inventario)"
+    area = "Inventario"
+    model = "stock.picking"
+    source_report_names = ("stock.report_return_document",)
+    variants = (
+        {
+            "code": "return",
+            "label": "Comprobante de devolución",
+            "title": "Devolución",
+        },
+    )
+    labels = {
+        "return_address": ("Dirección de devolución", "Dirección de devolución"),
+        "document": ("Documento", "Documento"),
+        "origin": ("Origen", "Origen"),
+        "date": ("Fecha", "Fecha"),
+        "operator": ("Operador", "Operador"),
+        "instructions": ("Instrucciones de devolución", "Instrucciones de devolución"),
+        "barcode": ("Código de barras", "Código de barras"),
+        "draft": ("Estado borrador", "BORRADOR"),
+        "cancelled": ("Estado cancelado", "CANCELADO"),
+    }
+    default_instructions = (
+        "Coloque este documento dentro de su paquete de devolución. "
+        "El paquete debe enviarse a la dirección indicada."
+    )
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título, número y estado."},
+        {
+            "key": "return_address",
+            "label": "Dirección de devolución",
+            "help": "Contacto de retorno.",
+        },
+        {
+            "key": "meta",
+            "label": "Datos de la devolución",
+            "help": "Documento, origen, fecha y operador.",
+        },
+        {"key": "barcode", "label": "Código de barras", "help": "Código de barras del documento."},
+        {
+            "key": "instructions",
+            "label": "Instrucciones de devolución",
+            "help": "Texto para incluir dentro del paquete.",
+            "options": (
+                {
+                    "key": "text",
+                    "label": "Texto de instrucciones",
+                    "type": "textarea",
+                    "default": default_instructions,
+                    "max_length": 600,
+                },
+            ),
+        },
+    )
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """Coincide con el reporte de comprobante de devolución."""
+        return source_report_name == "stock.report_return_document" and variant_code == "return"
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Cualquier picking corresponde a la variante de devolución."""
+        return variant_code == "return"
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Devuelve los pickings de la compañía para la vista previa del comprobante."""
+        return (
+            env["stock.picking"]
+            .sudo()
+            .search([("company_id", "=", company.id)], order="id desc", limit=limit)
+        )
+
+    def render_section(self, key: str, options: dict[str, Any]) -> str:
+        """Genera cada sección del comprobante de devolución."""
+        if key == "header":
+            return self._header_xml()
+        if key == "return_address":
+            return self._return_address_xml()
+        if key == "meta":
+            return self._meta_xml(self._meta_cells())
+        if key == "barcode":
+            return self._barcode_xml()
+        if key == "instructions":
+            return self._instructions_xml(options)
+        return super().render_section(key, options)
+
+    def _return_address_xml(self) -> str:
+        label = esc(self._label("return_address", "Dirección de devolución"))
+        partner_expr = (
+            "(o if o.picking_type_code == 'incoming' else o.location_id.warehouse_id).partner_id"
+        )
+        return f"""
+<table class="atlas-parties"><tr>
+  <td class="atlas-party" style="width: 100%;">
+    <div class="atlas-kicker">{label}</div>
+    {self._contact_xml(partner_expr)}
+  </td>
+</tr></table>
+"""
+
+    def _meta_cells(self) -> list[tuple[str, str]]:
+        date_xml = (
+            '<span t-if="o.state == \'done\' and o.date_done" t-field="o.date_done" '
+            't-options=\'{"widget": "date"}\'/>'
+            '<span t-elif="o.scheduled_date" t-field="o.scheduled_date" '
+            't-options=\'{"widget": "date"}\'/>'
+            '<span t-else="" class="atlas-empty">—</span>'
+        )
+        return [
+            (self._label("document", "Documento"), self._text_value("o.name")),
+            (self._label("origin", "Origen"), self._text_value("o.origin")),
+            (self._label("date", "Fecha"), date_xml),
+            (self._label("operator", "Operador"), self._text_value("o.user_id.name")),
+        ]
+
+    def _barcode_xml(self) -> str:
+        label = esc(self._label("barcode", "Código de barras"))
+        return f"""
+<div class="atlas-barcode">
+  <div class="atlas-kicker">{label}</div>
+  <span t-field="o.name"
+        t-options='{{"widget": "barcode", "img_style": "width: 260px; height: 64px;"}}'/>
+  <div class="atlas-note"><span t-out="o.name"/></div>
+</div>
+"""
+
+    def _instructions_xml(self, options: dict[str, Any]) -> str:
+        text = options.get("text") or self.default_instructions
+        title = esc(self._label("instructions", "Instrucciones de devolución"))
+        return f"""
+<div class="atlas-return-instructions">
+  <div class="atlas-section-title">{title}</div>
+  <div class="atlas-custom-text">{esc(text)}</div>
+</div>
+"""
+
+
 THEME_SECTION: dict[str, Any] = {
     "key": "theme",
     "label": "Opciones del tema",
@@ -2280,7 +2586,9 @@ PROFILE_CLASSES: tuple[type[ReportProfile], ...] = (
     PurchaseQuotationProfile,
     StockDeliveryProfile,
     StockPickingProfile,
+    StockReturnProfile,
     AccountPaymentProfile,
+    AccountStatementProfile,
     GenericThemeProfile,
 )
 

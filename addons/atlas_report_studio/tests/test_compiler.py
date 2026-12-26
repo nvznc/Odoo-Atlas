@@ -19,6 +19,11 @@ class TestAtlasReportCompiler(TransactionCase):
             ("sale.order", ["quotation", "order", "proforma"]),
             ("purchase.order", ["rfq", "po"]),
             ("purchase.quotation", ["short"]),
+            ("stock.delivery", ["delivery", "receipt"]),
+            ("stock.picking", ["operations"]),
+            ("stock.return", ["return"]),
+            ("account.payment", ["inbound", "outbound"]),
+            ("account.statement", ["bank", "cash"]),
         ]
         for profile_code, variants in cases:
             profile = get_profile(profile_code)
