@@ -5,7 +5,7 @@ Permite diseñar la presentación de facturas, notas de crédito, presupuestos,
 órdenes de venta, solicitudes de cotización y órdenes de compra con vista previa
 real, versionado, publicación y rollback, sin escribir QWeb ni código.
 
-- **Versión:** `19.0.1.6.0`
+- **Versión:** `19.0.1.7.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `web`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -54,6 +54,7 @@ instalado. El perfil de ticket POS se instala con el addon puente
 | `stock.picking` | Operaciones de picking | `stock.report_picking` | Productos, demanda, hecho, ubicaciones origen/destino e instrucciones |
 | `stock.return` | Comprobante de devolución | `stock.report_return_document` | Dirección de devolución, código de barras e instrucciones editables para el paquete |
 | `stock.inventory` | Conteo de inventario (multi-documento) | `stock.report_inventory` | Varios quantos en una página agrupados por ubicación; lote, paquete, cantidad opcional, SKU y firmas |
+| `point_of_sale.sale_details` | Detalle de ventas POS (datos calculados) | `point_of_sale.report_saledetails` | Sesión, resumen, productos por categoría, impuestos, pagos, descuentos y facturas |
 | `account.payment` | Recibo de pago (cobro), recibo de pago (egreso) | `account.report_payment_receipt` | Importe destacado, método, diario, concepto y facturas conciliadas |
 | `account.statement` | Estado de cuenta bancario, estado de cuenta de caja | `account.report_statement` | Diario, cuenta, saldos inicial/final y movimientos con importe y contraparte |
 | `mrp.production` | Orden de fabricación | `mrp.report_mrporder` | Producto y cantidades, código de barras, componentes por consumir/consumidos y operaciones con duraciones |
@@ -65,6 +66,12 @@ Cada perfil declara un **contrato de datos**: variantes, secciones permitidas,
 etiquetas editables, opciones y reglas de selección. El editor solo puede
 ordenar, activar o desactivar secciones de ese contrato y editar textos y
 estilos validados.
+
+Los perfiles `multi_doc` (conteo de inventario) reciben todos los documentos en
+una sola página. Los perfiles `context_data` (detalle de ventas POS) consumen
+los datos calculados por el modelo de reporte original en lugar de iterar
+registros. `pos.receipt` es el ticket OWL del POS; `point_of_sale.sale_details`
+es el detalle de ventas QWeb certificado.
 
 ### 3.1 Resolución en producción
 
@@ -82,9 +89,8 @@ estilos validados.
 ### 3.2 Modo tema visual (Fase 5)
 
 Los reportes documentales instalados que no tienen perfil certificado —por
-ejemplo entrega/remisión, picking, recepción, recibo de pago, estado de cuenta,
-orden de producción, gastos, etc.— se pueden personalizar con un **tema visual
-por CSS**:
+ejemplo BoM Overview, WIP u otros reportes documentales sin certificar— se
+pueden personalizar con un **tema visual por CSS**:
 
 - El reporte original se sigue renderizando con su plantilla QWeb intacta, de
   modo que todas las herencias y xpath de Odoo y de otros addons siguen
@@ -182,8 +188,9 @@ La suite se ejecuta en CI con `account`, `sale_management`, `purchase_stock`,
   entrega validada con lote/serie, opciones de columnas, picking operations,
   comprobante de devolución con código de barras, recibos de cobro/egreso y
   estados de cuenta bancarios con saldos y movimientos y órdenes de
-  fabricación y órdenes de trabajo con componentes y operaciones, y conteo de
-  inventario multi-documento con cantidad opcional;
+  fabricación y órdenes de trabajo con componentes y operaciones, conteo de
+  inventario multi-documento con cantidad opcional y detalle de ventas POS con
+  datos calculados;
 - perfil POS: especificación, entrega al POS, prioridad, archivo y vista previa.
 
 La prueba `TestAtlasReportUI` (etiqueta `atlas_report_ui`) abre el editor en un
@@ -227,6 +234,10 @@ resto de Odoo.
 - El conteo de inventario usa el layout externo de compañía y una tabla propia
   agrupada por ubicación; no usa el layout interno ni los grupos de
   visibilidad por usuario del reporte original.
+- El detalle de ventas POS certificado usa layout externo de compañía y muestra
+  resumen, productos, impuestos, pagos, descuentos y facturas; no incluye las
+  secciones de arqueo de caja, notas de apertura/cierre ni devoluciones del
+  reporte interno original.
 - Los formatos certificados no reproducen todas las variantes de localización
   de Odoo; si necesita una variante legal específica de país, debe certificarse
   su perfil con pruebas de regresión.

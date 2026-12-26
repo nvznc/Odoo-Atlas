@@ -2459,3 +2459,90 @@ perfiles multi-documento y el perfil certificado de conteo de inventario
 4. El conteo de inventario usa una tabla propia agrupada por ubicación con
    layout externo de compañía; no usa el layout interno ni los grupos de
    visibilidad por usuario del reporte original.
+
+---
+
+## 31. Atlas Formatos: detalle de ventas POS (2026-12-26)
+
+Se amplía `atlas_report_studio` a la versión `19.0.1.7.0` con soporte de
+perfiles basados en los datos calculados del modelo de reporte original y el
+perfil certificado de detalle de ventas POS.
+
+### 31.1 Funcionalidad
+
+- **Soporte `context_data` en perfiles:**
+  - el perfil no itera documentos por registro; consume las claves calculadas
+    por el modelo de reporte original (`report.<report_name>._get_report_values`);
+  - el compilador genera un wrapper sin bucle de documentos que fija compañía y
+    layout externo;
+  - el despachador calcula los datos del reporte original antes de renderizar
+    la vista compilada, tanto en HTML, PDF, vista previa y render de prueba de
+    publicación;
+  - aplica a acciones originales y a acciones técnicas generadas por Atlas.
+- **`point_of_sale.sale_details` — Detalles de ventas POS (Punto de venta):**
+  - variante `details` sobre `point_of_sale.report_saledetails`, modelo
+    `pos.session`;
+  - cabecera con sesión, punto de venta y estado;
+  - resumen con pedidos, total cobrado y descuentos;
+  - productos agrupados por categoría con cantidad, unidad, importe y descuento
+    por línea;
+  - impuestos con base, importe y total;
+  - pagos por método con total cobrado;
+  - descuentos con número e importe;
+  - facturas de la sesión con pedido, importe y total;
+  - secciones activables, etiquetas, estilos y texto adicional.
+- El catálogo muestra el detalle de ventas POS como certificado y deja de
+  ofrecer modo tema para `point_of_sale.report_saledetails`.
+- El importe se formatea con el símbolo, posición y precisión de la moneda
+  calculada por el POS.
+- Las pruebas crean una sesión POS real con diario de caja, método de pago,
+  producto, pedido pagado y pago.
+
+### 31.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `mrp`, `point_of_sale`,
+  `product_custom_margin`, `atlas_report_studio` y
+  `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **69 pruebas, 0 fallos, 0 errores** (62 del addon principal y 7 del puente
+  POS).
+- Nueva prueba de detalle de ventas POS: sesión abierta con venta pagada en
+  efectivo, publicación, render con cabecera, resumen, productos, pagos y
+  sección de facturas vacía; segundo formato prioritario con secciones de
+  productos/impuestos/pagos/descuentos/facturas desactivadas y texto adicional.
+- Pruebas de humo UI con Edge headless (etiqueta `atlas_report_ui`, excluida
+  del CI estándar): **2 pruebas, 0 fallos**.
+- Ruff check, Ruff format check, `node --check`, parseo XML y `compileall`: OK.
+- CI de GitHub: workflow existente con `point_of_sale` ejecuta las pruebas
+  nuevas del addon.
+
+### 31.3 Archivos modificados
+
+- `addons/atlas_report_studio/__manifest__.py`: versión `19.0.1.7.0`.
+- `addons/atlas_report_studio/services/profiles.py`: bandera `context_data`,
+  perfil `PosSalesDetailsProfile` y registro.
+- `addons/atlas_report_studio/services/compiler.py`: wrapper de perfiles de
+  contexto.
+- `addons/atlas_report_studio/models/ir_actions_report.py`: cálculo de datos del
+  reporte original para acciones originales y técnicas, HTML y PDF.
+- `addons/atlas_report_studio/models/atlas_report_template.py`: datos de prueba
+  de contexto en el render de publicación.
+- `addons/atlas_report_studio/tests/test_operation_profiles.py`: sesión POS,
+  caso de detalle de ventas y catálogo.
+- `addons/atlas_report_studio/tests/test_compiler.py`: variante de detalle POS
+  en compilación por defecto.
+- `addons/atlas_report_studio/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 31.4 Pendientes
+
+1. Evaluar perfiles certificados para otros documentos de módulos instalados en
+   producción: BoM Overview, resumen MO, WIP, tareas/proyecto o partes de horas.
+2. Evaluar un renderer OWL propio para rediseño completo del ticket POS,
+   coordinado con `pos_bcv_multi_currency`, `pos_ve_fiscal` y los demás addons
+   que heredan `point_of_sale.OrderReceipt`.
+3. Certificar variantes legales por localización con pruebas de regresión
+   específicas.
+4. El detalle de ventas POS certificado usa layout externo de compañía y no
+   incluye arqueo de caja, notas de apertura/cierre ni devoluciones del reporte
+   interno original.

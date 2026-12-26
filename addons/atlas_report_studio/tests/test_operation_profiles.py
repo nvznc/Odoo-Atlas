@@ -223,6 +223,127 @@ class TestAtlasReportOperations(AtlasReportCommon):
         self.assertIn("Incluya la factura original en el paquete.", html)
         self.assertNotIn('class="atlas-barcode"', html)
 
+    def _make_pos_session_with_sale(self):
+        """Crea una sesión POS abierta con una venta pagada en efectivo."""
+        if "pos.session" not in self.env:
+            self.skipTest("point_of_sale no está instalado en esta base.")
+        bank = self.company_data["default_journal_bank"]
+        cash_journal = (
+            self.env["account.journal"]
+            .sudo()
+            .create(
+                {
+                    "name": "Caja POS Atlas",
+                    "code": "CSPA",
+                    "type": "cash",
+                    "company_id": self.company.id,
+                    "default_account_id": bank.default_account_id.id,
+                }
+            )
+        )
+        method = (
+            self.env["pos.payment.method"]
+            .sudo()
+            .create({"name": "Efectivo POS Atlas", "journal_id": cash_journal.id})
+        )
+        config = (
+            self.env["pos.config"]
+            .sudo()
+            .create(
+                {
+                    "name": "POS Atlas Pruebas",
+                    "payment_method_ids": [(6, 0, [method.id])],
+                }
+            )
+        )
+        session = (
+            self.env["pos.session"].sudo().create({"config_id": config.id, "user_id": self.env.uid})
+        )
+        session.set_opening_control(0.0, "")
+        product = (
+            self.env["product.product"]
+            .sudo()
+            .create(
+                {
+                    "name": "Café POS Atlas",
+                    "list_price": 12.5,
+                    "available_in_pos": True,
+                    "taxes_id": [(5, 0, 0)],
+                }
+            )
+        )
+        order = (
+            self.env["pos.order"]
+            .sudo()
+            .create(
+                {
+                    "session_id": session.id,
+                    "amount_total": 25.0,
+                    "amount_paid": 25.0,
+                    "amount_tax": 0.0,
+                    "amount_return": 0.0,
+                    "state": "paid",
+                    "lines": [
+                        (
+                            0,
+                            0,
+                            {
+                                "product_id": product.id,
+                                "qty": 2.0,
+                                "price_unit": 12.5,
+                                "price_subtotal": 25.0,
+                                "price_subtotal_incl": 25.0,
+                            },
+                        )
+                    ],
+                }
+            )
+        )
+        self.env["pos.payment"].sudo().create(
+            {
+                "pos_order_id": order.id,
+                "payment_method_id": method.id,
+                "amount": 25.0,
+            }
+        )
+        return session
+
+    def test_pos_sales_details_profile_and_options(self):
+        """El detalle de ventas POS usa los datos calculados del reporte original."""
+        session = self._make_pos_session_with_sale()
+        template = self._make_template(
+            "point_of_sale.sale_details", "details", title="DETALLE VENTAS ATLAS"
+        )
+        template.action_publish(test_res_id=session.id)
+        html = self._render_html("point_of_sale.sale_details_report", session)
+        self.assertIn("DETALLE VENTAS ATLAS", html)
+        self.assertIn("POS Atlas Pruebas", html)
+        self.assertIn("Café POS Atlas", html)
+        self.assertIn("Efectivo POS Atlas", html)
+        self.assertIn("Total cobrado", html)
+        self.assertIn("Ventas por producto", html)
+        self.assertIn("atlas-section-products", html)
+        self.assertIn("atlas-section-payments", html)
+        self.assertIn("Sin facturas en la sesión.", html)
+        spec = self._default_spec("point_of_sale.sale_details", "details", "DETALLE POS SIMPLE")
+        for section in spec["sections"]:
+            if section["key"] in ("products", "taxes", "payments", "discounts", "invoices"):
+                section["enabled"] = False
+            elif section["key"] == "custom":
+                section["enabled"] = True
+                section["options"]["text"] = "Corte de caja verificado por auditoría."
+        simple = self._make_template(
+            "point_of_sale.sale_details", "details", spec=spec, priority=50
+        )
+        simple.action_publish(test_res_id=session.id)
+        html = self._render_html("point_of_sale.sale_details_report", session)
+        self.assertIn("DETALLE POS SIMPLE", html)
+        self.assertIn("Corte de caja verificado por auditoría.", html)
+        self.assertIn("Total cobrado", html)
+        self.assertNotIn("Ventas por producto", html)
+        self.assertNotIn("Efectivo POS Atlas", html)
+        self.assertNotIn("Sin impuestos en la sesión.", html)
+
     def _make_count_quants(self):
         """Crea dos quantos con inventario aplicado en el almacén de la compañía."""
         warehouse = self._get_warehouse()
@@ -504,3 +625,8 @@ class TestAtlasReportOperations(AtlasReportCommon):
             workorder_item = catalog["mrp.report_mrp_workorder"]
             self.assertTrue(workorder_item["certified"])
             self.assertFalse(workorder_item["theme_available"])
+        if "pos.session" in self.env:
+            self.assertIn("point_of_sale.sale_details", codes)
+            pos_item = catalog["point_of_sale.report_saledetails"]
+            self.assertTrue(pos_item["certified"])
+            self.assertFalse(pos_item["theme_available"])

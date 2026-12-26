@@ -181,6 +181,7 @@ class ReportProfile:
     client_side: bool = False
     theme_only: bool = False
     multi_doc: bool = False
+    context_data: bool = False
     totals_template: str = "account.document_tax_totals"
     include_custom_section: bool = True
 
@@ -346,6 +347,7 @@ class ReportProfile:
             "client_side": self.client_side,
             "theme_mode": bool(self.theme_only),
             "multi_doc": bool(self.multi_doc),
+            "context_data": bool(self.context_data),
             "dynamic_variants": False,
             "has_pdf": not self.client_side,
             "variants": [dict(variant) for variant in self.variants],
@@ -3116,6 +3118,327 @@ class CountSheetProfile(ReportProfile):
 """
 
 
+class PosSalesDetailsProfile(ReportProfile):
+    """Detalle de ventas POS por sesión usando los datos calculados por Odoo."""
+
+    code = "point_of_sale.sale_details"
+    name = "Detalles de ventas POS (Punto de venta)"
+    area = "Punto de venta"
+    model = "pos.session"
+    source_report_names = ("point_of_sale.report_saledetails",)
+    variants = (
+        {
+            "code": "details",
+            "label": "Detalle de ventas POS",
+            "title": "Detalle de ventas",
+        },
+    )
+    labels = {
+        "orders": ("Pedidos", "Pedidos"),
+        "total_paid": ("Total cobrado", "Total cobrado"),
+        "discounts": ("Descuentos", "Descuentos"),
+        "discount_count": ("N.º de descuentos", "N.º de descuentos"),
+        "discount_amount": ("Importe de descuentos", "Importe de descuentos"),
+        "products": ("Ventas por producto", "Ventas por producto"),
+        "product": ("Producto", "Producto"),
+        "quantity": ("Cantidad", "Cantidad"),
+        "amount": ("Importe", "Importe"),
+        "discount": ("Descuento", "Descuento"),
+        "total": ("Total", "Total"),
+        "no_products": ("Sin productos vendidos", "Sin productos vendidos en la sesión."),
+        "taxes": ("Impuestos", "Impuestos"),
+        "tax": ("Impuesto", "Impuesto"),
+        "base": ("Base", "Base"),
+        "tax_amount": ("Importe", "Importe"),
+        "no_taxes": ("Sin impuestos", "Sin impuestos en la sesión."),
+        "payments": ("Pagos", "Pagos"),
+        "payment_method": ("Método de pago", "Método de pago"),
+        "no_payments": ("Sin pagos", "Sin pagos en la sesión."),
+        "invoices": ("Facturas", "Facturas"),
+        "invoice": ("Factura", "Factura"),
+        "order_ref": ("Pedido", "Pedido"),
+        "no_invoices": ("Sin facturas", "Sin facturas en la sesión."),
+    }
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título, sesión y puntos de venta."},
+        {"key": "summary", "label": "Resumen", "help": "Pedidos, total cobrado y descuentos."},
+        {"key": "products", "label": "Productos", "help": "Detalle de productos vendidos."},
+        {"key": "taxes", "label": "Impuestos", "help": "Impuestos calculados por el POS."},
+        {"key": "payments", "label": "Pagos", "help": "Medios de pago y total cobrado."},
+        {"key": "discounts", "label": "Descuentos", "help": "Cantidad e importe de descuentos."},
+        {"key": "invoices", "label": "Facturas", "help": "Facturas generadas en la sesión."},
+    )
+    context_data = True
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """Coincide con el reporte de detalle de ventas POS."""
+        return (
+            source_report_name == "point_of_sale.report_saledetails" and variant_code == "details"
+        )
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Cualquier sesión POS corresponde a la variante de detalle."""
+        return variant_code == "details"
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Devuelve las sesiones POS de la compañía para vista previa."""
+        return (
+            env["pos.session"]
+            .sudo()
+            .search(
+                [("config_id.company_id", "=", company.id)],
+                order="id desc",
+                limit=limit,
+            )
+        )
+
+    def _money_xml(self, expr: str) -> str:
+        """Muestra un importe con el símbolo y precisión de la moneda del POS."""
+        span = (
+            '<span t-out="' + expr + "\" t-options=\"{'widget': 'float', "
+            "'precision': atlas_currency['precision']}\"/>"
+        )
+        return (
+            "<t t-if=\"atlas_currency['position']\">"
+            + span
+            + "<span t-out=\"atlas_currency['symbol']\"/></t>"
+            '<t t-else=""><span t-out="atlas_currency[\'symbol\']"/>' + span + "</t>"
+        )
+
+    def render_context_body(self) -> str:
+        """Genera las secciones usando los datos calculados del reporte POS."""
+        parts = [
+            '<t t-set="atlas_currency" '
+            "t-value=\"currency or {'symbol': '', 'position': False, 'precision': 2}\"/>"
+        ]
+        renderers = {
+            "header": self._header_section_xml,
+            "summary": self._summary_xml,
+            "products": self._products_xml,
+            "taxes": self._taxes_xml,
+            "payments": self._payments_xml,
+            "discounts": self._discounts_xml,
+            "invoices": self._invoices_xml,
+        }
+        for section in self.spec.get("sections", []):
+            if not section.get("enabled"):
+                continue
+            key = section["key"]
+            options = section.get("options") or {}
+            if key == "custom":
+                content = self._custom_xml(options)
+            else:
+                renderer = renderers.get(key)
+                content = renderer() if renderer else ""
+            if content:
+                parts.append(f'<div class="atlas-section atlas-section-{key}">{content}</div>')
+        return "\n".join(parts)
+
+    def _header_section_xml(self) -> str:
+        title = esc(self._title())
+        return f"""
+<div class="atlas-header">
+  <table class="atlas-header-table"><tr>
+    <td class="atlas-header-main">
+      <div class="atlas-title">{title}</div>
+      <div class="atlas-doc-name">
+        <span t-if="session_name" t-out="session_name"/>
+        <span t-else="" class="atlas-empty" t-out="state"/>
+      </div>
+      <div class="atlas-note" t-if="config_names">
+        <t t-out="', '.join(config_names or [])"/>
+      </div>
+    </td>
+  </tr></table>
+</div>
+"""
+
+    def _summary_xml(self) -> str:
+        orders = esc(self._label("orders", "Pedidos"))
+        total_paid = esc(self._label("total_paid", "Total cobrado"))
+        discounts = esc(self._label("discounts", "Descuentos"))
+        return f"""
+<table class="atlas-meta"><tr>
+  <td class="atlas-meta-cell" style="width: 33%;">
+    <div class="atlas-meta-label">{orders}</div>
+    <div class="atlas-meta-value"><span t-out="nbr_orders"/></div>
+  </td>
+  <td class="atlas-meta-cell" style="width: 34%;">
+    <div class="atlas-meta-label">{total_paid}</div>
+    <div class="atlas-meta-value"><strong>{self._money_xml("total_paid")}</strong></div>
+  </td>
+  <td class="atlas-meta-cell" style="width: 33%;">
+    <div class="atlas-meta-label">{discounts}</div>
+    <div class="atlas-meta-value">{self._money_xml("(discount_amount or 0)")}</div>
+  </td>
+</tr></table>
+"""
+
+    def _products_xml(self) -> str:
+        title = esc(self._label("products", "Ventas por producto"))
+        product = esc(self._label("product", "Producto"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        amount = esc(self._label("amount", "Importe"))
+        discount = esc(self._label("discount", "Descuento"))
+        total = esc(self._label("total", "Total"))
+        empty = esc(self._label("no_products", "Sin productos vendidos en la sesión."))
+        return f"""
+<t t-if="products">
+  <div class="atlas-section-title">{title}</div>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{product}</th>
+      <th class="text-end">{quantity}</th>
+      <th class="text-end">{amount}</th>
+    </tr></thead>
+    <tbody>
+      <t t-foreach="products" t-as="category">
+        <tr class="atlas-line-section">
+          <td colspan="3"><span t-out="category['name']"/></td>
+        </tr>
+        <tr t-foreach="category['products']" t-as="line">
+          <td>
+            <span t-out="line['product_name']"/>
+            <span t-if="line['combo_products_label']" class="atlas-note">
+              <t t-out="line['combo_products_label']"/>
+            </span>
+            <span t-if="line['discount']" class="atlas-note">
+              · {discount}: <t t-out="line['discount']"/>%
+            </span>
+          </td>
+          <td class="text-end text-nowrap">
+            <span t-out="line['quantity']"/> <t t-out="line['uom']"/>
+          </td>
+          <td class="text-end text-nowrap">{self._money_xml("line['base_amount']")}</td>
+        </tr>
+      </t>
+      <tr class="o_total">
+        <td><strong>{total}</strong></td>
+        <td class="text-end"><strong t-out="products_info['qty']"/></td>
+        <td class="text-end"><strong>{self._money_xml("products_info['total']")}</strong></td>
+      </tr>
+    </tbody>
+  </table>
+</t>
+<div t-else="" class="atlas-empty">{empty}</div>
+"""
+
+    def _taxes_xml(self) -> str:
+        title = esc(self._label("taxes", "Impuestos"))
+        tax_label = esc(self._label("tax", "Impuesto"))
+        base = esc(self._label("base", "Base"))
+        amount = esc(self._label("tax_amount", "Importe"))
+        total = esc(self._label("total", "Total"))
+        empty = esc(self._label("no_taxes", "Sin impuestos en la sesión."))
+        return f"""
+<t t-if="taxes">
+  <div class="atlas-section-title">{title}</div>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{tax_label}</th>
+      <th class="text-end">{base}</th>
+      <th class="text-end">{amount}</th>
+    </tr></thead>
+    <tbody>
+      <tr t-foreach="taxes" t-as="tax">
+        <td><span t-out="tax['name']"/></td>
+        <td class="text-end text-nowrap">{self._money_xml("tax['base_amount']")}</td>
+        <td class="text-end text-nowrap">{self._money_xml("tax['tax_amount']")}</td>
+      </tr>
+      <tr class="o_total">
+        <td><strong>{total}</strong></td>
+        <td class="text-end"><strong>{self._money_xml("taxes_info['base_amount']")}</strong></td>
+        <td class="text-end"><strong>{self._money_xml("taxes_info['tax_amount']")}</strong></td>
+      </tr>
+    </tbody>
+  </table>
+</t>
+<div t-else="" class="atlas-empty">{empty}</div>
+"""
+
+    def _payments_xml(self) -> str:
+        title = esc(self._label("payments", "Pagos"))
+        method = esc(self._label("payment_method", "Método de pago"))
+        total = esc(self._label("total", "Total"))
+        empty = esc(self._label("no_payments", "Sin pagos en la sesión."))
+        return f"""
+<t t-if="payments">
+  <div class="atlas-section-title">{title}</div>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{method}</th>
+      <th class="text-end">{total}</th>
+    </tr></thead>
+    <tbody>
+      <tr t-foreach="payments" t-as="payment">
+        <td><span t-out="payment['name']"/></td>
+        <td class="text-end text-nowrap">{self._money_xml("payment['total']")}</td>
+      </tr>
+      <tr class="o_total">
+        <td><strong>{total}</strong></td>
+        <td class="text-end"><strong>{self._money_xml("currency['total_paid']")}</strong></td>
+      </tr>
+    </tbody>
+  </table>
+</t>
+<div t-else="" class="atlas-empty">{empty}</div>
+"""
+
+    def _discounts_xml(self) -> str:
+        title = esc(self._label("discounts", "Descuentos"))
+        count = esc(self._label("discount_count", "N.º de descuentos"))
+        amount = esc(self._label("discount_amount", "Importe de descuentos"))
+        return f"""
+<div t-if="discount_number or discount_amount">
+  <div class="atlas-section-title">{title}</div>
+  <table class="atlas-meta"><tr>
+    <td class="atlas-meta-cell" style="width: 50%;">
+      <div class="atlas-meta-label">{count}</div>
+      <div class="atlas-meta-value"><span t-out="discount_number"/></div>
+    </td>
+    <td class="atlas-meta-cell" style="width: 50%;">
+      <div class="atlas-meta-label">{amount}</div>
+      <div class="atlas-meta-value">{self._money_xml("discount_amount or 0")}</div>
+    </td>
+  </tr></table>
+</div>
+"""
+
+    def _invoices_xml(self) -> str:
+        title = esc(self._label("invoices", "Facturas"))
+        invoice_label = esc(self._label("invoice", "Factura"))
+        order_ref = esc(self._label("order_ref", "Pedido"))
+        amount = esc(self._label("amount", "Importe"))
+        total = esc(self._label("total", "Total"))
+        empty = esc(self._label("no_invoices", "Sin facturas en la sesión."))
+        return f"""
+<t t-if="invoiceTotal">
+  <div class="atlas-section-title">{title}</div>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{invoice_label}</th>
+      <th class="text-start">{order_ref}</th>
+      <th class="text-end">{amount}</th>
+    </tr></thead>
+    <tbody>
+      <t t-foreach="invoiceList" t-as="invoice_session">
+        <tr t-foreach="invoice_session['invoices']" t-as="invoice">
+          <td><span t-out="invoice['name']"/></td>
+          <td><span t-out="invoice['order_ref']"/></td>
+          <td class="text-end text-nowrap">{self._money_xml("invoice['total']")}</td>
+        </tr>
+      </t>
+      <tr class="o_total">
+        <td colspan="2"><strong>{total}</strong></td>
+        <td class="text-end"><strong>{self._money_xml("invoiceTotal")}</strong></td>
+      </tr>
+    </tbody>
+  </table>
+</t>
+<div t-else="" class="atlas-empty">{empty}</div>
+"""
+
+
 THEME_SECTION: dict[str, Any] = {
     "key": "theme",
     "label": "Opciones del tema",
@@ -3235,6 +3558,7 @@ PROFILE_CLASSES: tuple[type[ReportProfile], ...] = (
     AccountStatementProfile,
     MrpProductionProfile,
     MrpWorkorderProfile,
+    PosSalesDetailsProfile,
     GenericThemeProfile,
 )
 

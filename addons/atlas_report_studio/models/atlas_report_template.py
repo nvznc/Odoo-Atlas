@@ -655,8 +655,13 @@ class AtlasReportTemplate(models.Model):
                         report_env = report_env.with_context(
                             atlas_report_theme_css=self.working_arch
                         )
+                    test_data = {"atlas_report_test": True}
+                    if profile.context_data:
+                        test_data = self.env["ir.actions.report"]._atlas_context_data(
+                            self, source, [tested_doc.id], test_data
+                        )
                     html, _kind = report_env._render_qweb_html(
-                        action.id, [tested_doc.id], data={"atlas_report_test": True}
+                        action.id, [tested_doc.id], data=test_data
                     )
                     if not html:
                         raise UserError("El render de prueba no produjo contenido.")

@@ -9,6 +9,7 @@ from odoo import models
 from odoo.addons.atlas_report_studio.services.profiles import (
     MODULE,
     THEME_PROFILE_CODE,
+    get_profile,
     profile_for_source,
 )
 
@@ -44,8 +45,8 @@ class IrActionsReport(models.Model):
             return None
         return self.env["atlas.report.template"].sudo()._resolve_for_render(report_name, docs)
 
-    def _theme_for_generated_action(self, report: Any) -> tuple[Any, str] | None:
-        """Devuelve (plantilla de tema, CSS) cuando la acción técnica es de un tema."""
+    def _template_for_generated_action(self, report: Any) -> tuple[Any, bool] | None:
+        """Devuelve (plantilla, es_vista_previa) de una acción técnica generada."""
         template = (
             self.env["atlas.report.template"]
             .sudo()
@@ -58,11 +59,34 @@ class IrActionsReport(models.Model):
                 limit=1,
             )
         )
-        if not template or template.profile != THEME_PROFILE_CODE:
+        if not template:
             return None
-        if template.preview_action_id.id == report.id:
-            return template, template.working_arch or ""
-        return template, template.published_arch or ""
+        return template, template.preview_action_id.id == report.id
+
+    def _theme_for_generated_action(self, report: Any) -> tuple[Any, str] | None:
+        """Devuelve (plantilla de tema, CSS) cuando la acción técnica es de un tema."""
+        generated = self._template_for_generated_action(report)
+        if not generated:
+            return None
+        template, is_preview = generated
+        if template.profile != THEME_PROFILE_CODE:
+            return None
+        return template, (template.working_arch if is_preview else template.published_arch) or ""
+
+    def _atlas_context_data(self, template: Any, source: str, docids: Any, data: Any) -> Any:
+        """Calcula los datos del modelo de reporte original para perfiles de contexto."""
+        profile = get_profile(template.profile)
+        if not profile.context_data:
+            return data
+        base_action = (
+            self.env["ir.actions.report"]
+            .sudo()
+            .search([("report_name", "=", source)], order="id", limit=1)
+        )
+        if not base_action:
+            return data
+        ids = [docids] if isinstance(docids, int) else list(docids or [])
+        return self.env["ir.actions.report"]._get_rendering_context(base_action.sudo(), ids, data)
 
     def _inject_theme_text(self, text: str, css: str) -> str:
         """Inserta el CSS del tema antes de </head> o al inicio del HTML."""
@@ -99,21 +123,29 @@ class IrActionsReport(models.Model):
             }
             if template.profile == THEME_PROFILE_CODE:
                 values["atlas_report_theme_css"] = template.published_arch or ""
+            render_data = self._atlas_context_data(template, source, docids, data)
             return self.with_context(**values)._render_qweb_html(
-                template.published_action_id.id, docids, data
+                template.published_action_id.id, docids, render_data
             )
         report = self._get_report(report_ref)
-        theme = (
-            self._theme_for_generated_action(report)
-            if self._is_generated_atlas_action(report)
-            else None
-        )
-        if theme:
-            _template, css = theme
-            return self.with_context(
-                atlas_report_no_dispatch=True,
-                atlas_report_theme_css=css,
-            )._render_qweb_html(report_ref, docids, data)
+        if self._is_generated_atlas_action(report):
+            theme = self._theme_for_generated_action(report)
+            if theme:
+                _template, css = theme
+                return self.with_context(
+                    atlas_report_no_dispatch=True,
+                    atlas_report_theme_css=css,
+                )._render_qweb_html(report_ref, docids, data)
+            generated = self._template_for_generated_action(report)
+            if generated:
+                template, _is_preview = generated
+                profile = get_profile(template.profile)
+                if profile.context_data:
+                    source = profile.get_source_report_name(self.env, template.variant)
+                    render_data = self._atlas_context_data(template, source, docids, data)
+                    return self.with_context(atlas_report_no_dispatch=True)._render_qweb_html(
+                        report_ref, docids, render_data
+                    )
         return super()._render_qweb_html(report_ref, docids, data)
 
     def _render_qweb_pdf(self, report_ref, res_ids=None, data=None):
@@ -129,19 +161,27 @@ class IrActionsReport(models.Model):
             }
             if template.profile == THEME_PROFILE_CODE:
                 values["atlas_report_theme_css"] = template.published_arch or ""
+            render_data = self._atlas_context_data(template, source, res_ids, data)
             return self.with_context(**values)._render_qweb_pdf(
-                template.published_action_id.id, res_ids, data
+                template.published_action_id.id, res_ids, render_data
             )
         report = self._get_report(report_ref)
-        theme = (
-            self._theme_for_generated_action(report)
-            if self._is_generated_atlas_action(report)
-            else None
-        )
-        if theme:
-            _template, css = theme
-            return self.with_context(
-                atlas_report_no_dispatch=True,
-                atlas_report_theme_css=css,
-            )._render_qweb_pdf(report_ref, res_ids, data)
+        if self._is_generated_atlas_action(report):
+            theme = self._theme_for_generated_action(report)
+            if theme:
+                _template, css = theme
+                return self.with_context(
+                    atlas_report_no_dispatch=True,
+                    atlas_report_theme_css=css,
+                )._render_qweb_pdf(report_ref, res_ids, data)
+            generated = self._template_for_generated_action(report)
+            if generated:
+                template, _is_preview = generated
+                profile = get_profile(template.profile)
+                if profile.context_data:
+                    source = profile.get_source_report_name(self.env, template.variant)
+                    render_data = self._atlas_context_data(template, source, res_ids, data)
+                    return self.with_context(atlas_report_no_dispatch=True)._render_qweb_pdf(
+                        report_ref, res_ids, render_data
+                    )
         return super()._render_qweb_pdf(report_ref, res_ids, data)
