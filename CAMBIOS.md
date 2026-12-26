@@ -2546,3 +2546,75 @@ perfil certificado de detalle de ventas POS.
 4. El detalle de ventas POS certificado usa layout externo de compañía y no
    incluye arqueo de caja, notas de apertura/cierre ni devoluciones del reporte
    interno original.
+
+---
+
+## 32. Atlas Formatos: lista de materiales BoM Overview (2026-12-26)
+
+Se amplía `atlas_report_studio` a la versión `19.0.1.8.0` con el perfil
+certificado de lista de materiales BoM Overview sobre los datos calculados del
+reporte original de Fabricación.
+
+### 32.1 Funcionalidad
+
+- **Perfil `mrp.bom` — Lista de materiales (BoM Overview):**
+  - variante `overview` sobre `mrp.report_bom_structure`, modelo `mrp.bom`;
+  - cabecera con título, producto, cantidad, UdM y código de LdM;
+  - resumen con código de LdM, producto y cantidad;
+  - detalle plano de líneas con componente/operación, nivel, cantidad, UdM,
+    costo de LdM formateado como importe monetario y disponibilidad;
+  - secciones activables, etiquetas, estilos y texto adicional;
+  - se alimenta de `data['lines']` que calcula BoM Overview (componentes,
+    operaciones y subproductos con su nivel y costo).
+- **Datos de contexto en acciones técnicas:**
+  - `_atlas_context_data` expone la lista calculada del reporte original en
+    `atlas_docs`, porque el render estándar de la acción técnica sobrescribe
+    `docs` con los registros del modelo;
+  - el perfil BoM Overview recorre `atlas_docs`; el detalle de ventas POS usa
+    las claves de primer nivel (`products`, `payments`, etc.) y sigue igual;
+  - aplica a render HTML/PDF, vista previa y render de prueba de publicación.
+- El catálogo muestra la lista de materiales como certificada y deja de ofrecer
+  modo tema para `mrp.report_bom_structure`.
+
+### 32.2 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `mrp`, `point_of_sale`,
+  `product_custom_margin`, `atlas_report_studio` y
+  `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **70 pruebas, 0 fallos, 0 errores** (63 del addon principal y 7 del puente
+  POS).
+- Nueva prueba de lista de materiales: LdM con producto terminado y componente,
+  publicación, render con título, producto, componente, nivel, cantidad, costo,
+  disponibilidad y código de LdM; segundo formato prioritario con cabecera y
+  resumen desactivados, líneas activas y texto adicional.
+- Pruebas de humo UI con Edge headless (etiqueta `atlas_report_ui`, excluida
+  del CI estándar): **2 pruebas, 0 fallos**.
+- Ruff check y format check: OK.
+- `node --check`, parseo XML, `compileall` y YAML: OK.
+
+### 32.3 Archivos modificados
+
+- `addons/atlas_report_studio/__manifest__.py`: versión `19.0.1.8.0`.
+- `addons/atlas_report_studio/services/profiles.py`: perfil
+  `BomOverviewProfile` y registro.
+- `addons/atlas_report_studio/models/ir_actions_report.py`: exposición de
+  `atlas_docs` para perfiles de datos calculados.
+- `addons/atlas_report_studio/tests/test_operation_profiles.py`: LdM de prueba,
+  caso BoM Overview y catálogo.
+- `addons/atlas_report_studio/tests/test_compiler.py`: variante BoM Overview en
+  la compilación por defecto.
+- `addons/atlas_report_studio/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 32.4 Pendientes
+
+1. Otros documentos de módulos instalados en producción: resumen MO, WIP,
+   tareas/proyecto o partes de horas.
+2. Evaluar un renderer OWL propio para rediseño completo del ticket POS,
+   coordinado con `pos_bcv_multi_currency`, `pos_ve_fiscal` y los demás addons
+   que heredan `point_of_sale.OrderReceipt`.
+3. Certificar variantes legales por localización con pruebas de regresión
+   específicas.
+4. La lista de materiales certificada muestra la tabla plana calculada por BoM
+   Overview, sin árbol plegable interactivo, etiquetas ZPL ni resumen MO.

@@ -86,7 +86,10 @@ class IrActionsReport(models.Model):
         if not base_action:
             return data
         ids = [docids] if isinstance(docids, int) else list(docids or [])
-        return self.env["ir.actions.report"]._get_rendering_context(base_action.sudo(), ids, data)
+        values = self.env["ir.actions.report"]._get_rendering_context(base_action.sudo(), ids, data)
+        if isinstance(values, dict):
+            values["atlas_docs"] = values.get("docs") or []
+        return values
 
     def _inject_theme_text(self, text: str, css: str) -> str:
         """Inserta el CSS del tema antes de </head> o al inicio del HTML."""

@@ -223,6 +223,73 @@ class TestAtlasReportOperations(AtlasReportCommon):
         self.assertIn("Incluya la factura original en el paquete.", html)
         self.assertNotIn('class="atlas-barcode"', html)
 
+    def _make_bom_for_overview(self):
+        """Crea una lista de materiales con un componente para BoM Overview."""
+        if "mrp.bom" not in self.env:
+            self.skipTest("mrp no está instalado en esta base.")
+        finished = (
+            self.env["product.product"]
+            .sudo()
+            .create(
+                {
+                    "name": "Mueble BoM Atlas",
+                    "type": "consu",
+                    "is_storable": True,
+                    "default_code": "MUEBLE-BOM",
+                }
+            )
+        )
+        return (
+            self.env["mrp.bom"]
+            .sudo()
+            .create(
+                {
+                    "product_tmpl_id": finished.product_tmpl_id.id,
+                    "product_qty": 2.0,
+                    "bom_line_ids": [
+                        (
+                            0,
+                            0,
+                            {
+                                "product_id": self.stock_product.id,
+                                "product_qty": 3.0,
+                            },
+                        )
+                    ],
+                }
+            )
+        )
+
+    def test_mrp_bom_overview_profile_and_options(self):
+        """El BoM Overview certificado usa los datos calculados de la lista de materiales."""
+        bom = self._make_bom_for_overview()
+        template = self._make_template("mrp.bom", "overview", title="LISTA MATERIALES ATLAS")
+        template.action_publish(test_res_id=bom.id)
+        html = self._render_html("mrp.action_report_bom_structure", bom)
+        self.assertIn("LISTA MATERIALES ATLAS", html)
+        self.assertIn("Mueble BoM Atlas", html)
+        self.assertIn("Producto Almacén Atlas", html)
+        self.assertIn("ATLAS-ALM", html)
+        self.assertIn("Cantidad", html)
+        self.assertIn("Costo LdM", html)
+        self.assertIn("Disponibilidad", html)
+        self.assertIn("Nivel", html)
+        spec = self._default_spec("mrp.bom", "overview", "LISTA SIMPLE")
+        for section in spec["sections"]:
+            if section["key"] in ("header", "summary"):
+                section["enabled"] = False
+            elif section["key"] == "custom":
+                section["enabled"] = True
+                section["options"]["text"] = "Lista revisada por planificación."
+        simple = self._make_template("mrp.bom", "overview", spec=spec, priority=50)
+        simple.action_publish(test_res_id=bom.id)
+        html = self._render_html("mrp.action_report_bom_structure", bom)
+        self.assertIn("Lista revisada por planificación.", html)
+        self.assertNotIn("LISTA MATERIALES ATLAS", html)
+        self.assertNotIn("Código de LdM", html)
+        self.assertNotIn("Mueble BoM Atlas", html)
+        self.assertIn("Producto Almacén Atlas", html)
+
     def _make_pos_session_with_sale(self):
         """Crea una sesión POS abierta con una venta pagada en efectivo."""
         if "pos.session" not in self.env:
@@ -625,6 +692,11 @@ class TestAtlasReportOperations(AtlasReportCommon):
             workorder_item = catalog["mrp.report_mrp_workorder"]
             self.assertTrue(workorder_item["certified"])
             self.assertFalse(workorder_item["theme_available"])
+        if "mrp.bom" in self.env:
+            self.assertIn("mrp.bom", codes)
+            bom_item = catalog["mrp.report_bom_structure"]
+            self.assertTrue(bom_item["certified"])
+            self.assertFalse(bom_item["theme_available"])
         if "pos.session" in self.env:
             self.assertIn("point_of_sale.sale_details", codes)
             pos_item = catalog["point_of_sale.report_saledetails"]

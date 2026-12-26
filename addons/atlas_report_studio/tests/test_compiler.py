@@ -27,6 +27,7 @@ class TestAtlasReportCompiler(TransactionCase):
             ("account.statement", ["bank", "cash"]),
             ("mrp.production", ["manufacturing"]),
             ("mrp.workorder", ["workorder"]),
+            ("mrp.bom", ["overview"]),
             ("point_of_sale.sale_details", ["details"]),
         ]
         for profile_code, variants in cases:

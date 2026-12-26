@@ -5,7 +5,7 @@ Permite diseñar la presentación de facturas, notas de crédito, presupuestos,
 órdenes de venta, solicitudes de cotización y órdenes de compra con vista previa
 real, versionado, publicación y rollback, sin escribir QWeb ni código.
 
-- **Versión:** `19.0.1.7.0`
+- **Versión:** `19.0.1.8.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `web`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -59,6 +59,7 @@ instalado. El perfil de ticket POS se instala con el addon puente
 | `account.statement` | Estado de cuenta bancario, estado de cuenta de caja | `account.report_statement` | Diario, cuenta, saldos inicial/final y movimientos con importe y contraparte |
 | `mrp.production` | Orden de fabricación | `mrp.report_mrporder` | Producto y cantidades, código de barras, componentes por consumir/consumidos y operaciones con duraciones |
 | `mrp.workorder` | Orden de trabajo | `mrp.report_mrp_workorder` | Operación, orden de fabricación, centro de trabajo, producto, duraciones, código de barras de la orden y componentes |
+| `mrp.bom` | Lista de materiales (BoM Overview) | `mrp.report_bom_structure` | Datos calculados; cabecera, resumen de LdM y líneas planas de componentes, operaciones y subproductos con nivel, cantidad, UdM, costo y disponibilidad |
 | `pos.receipt` | Ticket POS no fiscal | Componente OWL `point_of_sale.OrderReceipt` | Se instala con `atlas_report_studio_pos`; ver su README |
 | `theme.generic` | Tema visual por CSS | Cualquier reporte documental no certificado y elegible | Conserva intacta la plantilla QWeb original y todas sus herencias |
 
@@ -68,10 +69,13 @@ ordenar, activar o desactivar secciones de ese contrato y editar textos y
 estilos validados.
 
 Los perfiles `multi_doc` (conteo de inventario) reciben todos los documentos en
-una sola página. Los perfiles `context_data` (detalle de ventas POS) consumen
-los datos calculados por el modelo de reporte original en lugar de iterar
-registros. `pos.receipt` es el ticket OWL del POS; `point_of_sale.sale_details`
-es el detalle de ventas QWeb certificado.
+una sola página. Los perfiles `context_data` (detalle de ventas POS y lista de
+materiales BoM Overview) consumen las claves calculadas por el modelo de
+reporte original en lugar de iterar registros. Para ellos el despachador expone
+la lista calculada en `atlas_docs` (además de las claves de primer nivel, como
+`products` o `payments`), porque `docs` queda reservado por el render estándar
+de la acción técnica. `pos.receipt` es el ticket OWL del POS;
+`point_of_sale.sale_details` es el detalle de ventas QWeb certificado.
 
 ### 3.1 Resolución en producción
 
@@ -89,8 +93,8 @@ es el detalle de ventas QWeb certificado.
 ### 3.2 Modo tema visual (Fase 5)
 
 Los reportes documentales instalados que no tienen perfil certificado —por
-ejemplo BoM Overview, WIP u otros reportes documentales sin certificar— se
-pueden personalizar con un **tema visual por CSS**:
+ejemplo WIP u otros reportes documentales sin certificar— se pueden personalizar
+con un **tema visual por CSS**:
 
 - El reporte original se sigue renderizando con su plantilla QWeb intacta, de
   modo que todas las herencias y xpath de Odoo y de otros addons siguen
@@ -188,9 +192,10 @@ La suite se ejecuta en CI con `account`, `sale_management`, `purchase_stock`,
   entrega validada con lote/serie, opciones de columnas, picking operations,
   comprobante de devolución con código de barras, recibos de cobro/egreso y
   estados de cuenta bancarios con saldos y movimientos y órdenes de
-  fabricación y órdenes de trabajo con componentes y operaciones, conteo de
-  inventario multi-documento con cantidad opcional y detalle de ventas POS con
-  datos calculados;
+  fabricación y órdenes de trabajo con componentes y operaciones, lista de
+  materiales BoM Overview con datos calculados, conteo de inventario
+  multi-documento con cantidad opcional y detalle de ventas POS con datos
+  calculados;
 - perfil POS: especificación, entrega al POS, prioridad, archivo y vista previa.
 
 La prueba `TestAtlasReportUI` (etiqueta `atlas_report_ui`) abre el editor en un
@@ -229,8 +234,10 @@ resto de Odoo.
   envuelve su salida en un documento HTML con `<head>`, el estilo se antepone al
   contenido y puede no aplicarse.
 - Los perfiles de fabricación muestran los componentes y las operaciones
-  registradas; no incluyen el desglose jerárquico de lista de materiales (BoM
-  Overview), etiquetas ZPL ni el reporte de resumen MO.
+  registradas; la lista de materiales certificada usa la tabla plana de líneas
+  que calcula BoM Overview (componentes, operaciones y subproductos con su
+  nivel), sin árbol plegable interactivo, etiquetas ZPL ni el reporte de
+  resumen MO.
 - El conteo de inventario usa el layout externo de compañía y una tabla propia
   agrupada por ubicación; no usa el layout interno ni los grupos de
   visibilidad por usuario del reporte original.

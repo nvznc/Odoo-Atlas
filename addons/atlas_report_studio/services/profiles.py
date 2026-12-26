@@ -3439,6 +3439,173 @@ class PosSalesDetailsProfile(ReportProfile):
 """
 
 
+class BomOverviewProfile(ReportProfile):
+    """Lista de materiales (BoM Overview) a partir de los datos calculados de Odoo."""
+
+    code = "mrp.bom"
+    name = "Listas de materiales - BoM Overview (Fabricación)"
+    area = "Fabricación"
+    model = "mrp.bom"
+    source_report_names = ("mrp.report_bom_structure",)
+    variants = (
+        {
+            "code": "overview",
+            "label": "Lista de materiales (BoM Overview)",
+            "title": "Lista de materiales",
+        },
+    )
+    labels = {
+        "bom_code": ("Código de LdM", "Código de LdM"),
+        "product": ("Producto", "Producto"),
+        "quantity": ("Cantidad", "Cantidad"),
+        "bom_cost": ("Costo LdM", "Costo LdM"),
+        "component": ("Componente / operación", "Componente / operación"),
+        "level": ("Nivel", "Nivel"),
+        "uom": ("UdM", "UdM"),
+        "availability": ("Disponibilidad", "Disponibilidad"),
+        "no_lines": ("Sin líneas", "Sin líneas de lista de materiales."),
+    }
+    sections = (
+        {"key": "header", "label": "Cabecera", "help": "Título, producto y cantidad producida."},
+        {"key": "summary", "label": "Resumen", "help": "Código de LdM, producto y cantidad."},
+        {
+            "key": "lines",
+            "label": "Detalle de LdM",
+            "help": "Productos, operaciones, cantidades, costo y disponibilidad.",
+        },
+    )
+    context_data = True
+
+    def matches(self, doc: Any, source_report_name: str, variant_code: str) -> bool:
+        """Coincide con el reporte BoM Overview."""
+        return source_report_name == "mrp.report_bom_structure" and variant_code == "overview"
+
+    def document_matches_variant(self, doc: Any, variant_code: str) -> bool:
+        """Cualquier lista de materiales corresponde a la variante resumen."""
+        return variant_code == "overview"
+
+    def get_documents(self, env: Any, company: Any, variant_code: str, limit: int = 100) -> Any:
+        """Devuelve las listas de materiales de la compañía para vista previa."""
+        return (
+            env["mrp.bom"]
+            .sudo()
+            .search([("company_id", "=", company.id)], order="id desc", limit=limit)
+        )
+
+    def render_context_body(self) -> str:
+        """Genera las secciones usando la lista calculada de documentos BoM."""
+        parts: list[str] = []
+        renderers = {
+            "header": self._header_section_xml,
+            "summary": self._summary_xml,
+            "lines": self._lines_xml,
+        }
+        for section in self.spec.get("sections", []):
+            if not section.get("enabled"):
+                continue
+            key = section["key"]
+            options = section.get("options") or {}
+            if key == "custom":
+                content = self._custom_xml(options)
+            else:
+                renderer = renderers.get(key)
+                content = renderer() if renderer else ""
+            if content:
+                parts.append(f'<div class="atlas-section atlas-section-{key}">{content}</div>')
+        return "\n".join(parts)
+
+    def _header_section_xml(self) -> str:
+        title = esc(self._title())
+        product = esc(self._label("product", "Producto"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        return f"""
+<t t-foreach="atlas_docs" t-as="data">
+  <div class="atlas-header">
+    <table class="atlas-header-table"><tr>
+      <td class="atlas-header-main">
+        <div class="atlas-title">{title}</div>
+        <div class="atlas-doc-name"><span t-out="data.get('name', '')"/></div>
+        <div class="atlas-note">
+          {product}: <span t-out="data.get('name', '')"/> ·
+          {quantity}: <span t-out="data.get('quantity', 0)"/>
+          <span t-out="data.get('uom_name', '')"/>
+        </div>
+      </td>
+      <td class="atlas-header-side">
+        <span class="atlas-badge" t-if="data.get('bom_code')" t-out="data.get('bom_code')"/>
+      </td>
+    </tr></table>
+  </div>
+</t>
+"""
+
+    def _summary_xml(self) -> str:
+        bom_code = esc(self._label("bom_code", "Código de LdM"))
+        product = esc(self._label("product", "Producto"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        return f"""
+<t t-foreach="atlas_docs" t-as="data">
+  <table class="atlas-meta"><tr>
+    <td class="atlas-meta-cell" style="width: 34%;">
+      <div class="atlas-meta-label">{bom_code}</div>
+      <div class="atlas-meta-value"><span t-out="data.get('bom_code') or '—'"/></div>
+    </td>
+    <td class="atlas-meta-cell" style="width: 33%;">
+      <div class="atlas-meta-label">{product}</div>
+      <div class="atlas-meta-value"><span t-out="data.get('name', '')"/></div>
+    </td>
+    <td class="atlas-meta-cell" style="width: 33%;">
+      <div class="atlas-meta-label">{quantity}</div>
+      <div class="atlas-meta-value">
+        <span t-out="data.get('quantity', 0)"/> <span t-out="data.get('uom_name', '')"/>
+      </div>
+    </td>
+  </tr></table>
+</t>
+"""
+
+    def _lines_xml(self) -> str:
+        component = esc(self._label("component", "Componente / operación"))
+        level = esc(self._label("level", "Nivel"))
+        quantity = esc(self._label("quantity", "Cantidad"))
+        uom = esc(self._label("uom", "UdM"))
+        bom_cost = esc(self._label("bom_cost", "Costo LdM"))
+        availability = esc(self._label("availability", "Disponibilidad"))
+        empty = esc(self._label("no_lines", "Sin líneas de lista de materiales."))
+        monetary_opts = "{'widget': 'monetary', 'display_currency': data['currency']}"
+        return f"""
+<t t-foreach="atlas_docs" t-as="data">
+  <t t-set="atlas_bom_lines" t-value="data.get('lines', [])"/>
+  <table class="table atlas-lines">
+    <thead><tr>
+      <th class="text-start">{component}</th>
+      <th class="text-center">{level}</th>
+      <th class="text-end">{quantity}</th>
+      <th class="text-start">{uom}</th>
+      <th class="text-end">{bom_cost}</th>
+      <th class="text-start">{availability}</th>
+    </tr></thead>
+    <tbody>
+      <tr t-if="not atlas_bom_lines">
+        <td colspan="6" class="text-center atlas-empty">{empty}</td>
+      </tr>
+      <tr t-foreach="atlas_bom_lines" t-as="line">
+        <td><span t-out="line.get('name', '')"/></td>
+        <td class="text-center"><span t-out="line.get('level', 0)"/></td>
+        <td class="text-end text-nowrap"><span t-out="line.get('quantity', 0)"/></td>
+        <td><span t-out="line.get('uom', '')"/></td>
+        <td class="text-end text-nowrap">
+          <span t-out="line.get('bom_cost', 0)"
+                t-options="{monetary_opts}"/>
+        </td>
+        <td><span t-out="line.get('availability_display', '')"/></td>
+      </tr>
+    </tbody>
+  </table>
+</t>
+"""
+
+
 THEME_SECTION: dict[str, Any] = {
     "key": "theme",
     "label": "Opciones del tema",
@@ -3558,6 +3725,7 @@ PROFILE_CLASSES: tuple[type[ReportProfile], ...] = (
     AccountStatementProfile,
     MrpProductionProfile,
     MrpWorkorderProfile,
+    BomOverviewProfile,
     PosSalesDetailsProfile,
     GenericThemeProfile,
 )
