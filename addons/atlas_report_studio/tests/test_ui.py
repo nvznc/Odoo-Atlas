@@ -117,6 +117,39 @@ class TestAtlasReportUI(HttpCase):
                         return item && frame ? editor : null;
                     }}, "el editor no cargó la plantilla y la vista previa");
 
+                    const menuTabs = [...root.querySelectorAll(".o_atlas_rs_menu_tab")];
+                    const menuLabels = menuTabs.map((tab) => tab.textContent.trim());
+                    for (const expected of [
+                        "Archivo",
+                        "Inicio",
+                        "Insertar",
+                        "Formato",
+                        "Datos",
+                        "Vista",
+                    ]) {{
+                        if (!menuLabels.includes(expected)) {{
+                            fail(`no se encontró el menú dinámico ${{expected}}`);
+                        }}
+                    }}
+                    const explorerNodes = root.querySelectorAll(".o_atlas_rs_explorer_node");
+                    if (explorerNodes.length < 5) {{
+                        fail("el explorador del formato no mostró sus nodos");
+                    }}
+                    const dataMenu = menuTabs.find((tab) => tab.textContent.trim() === "Datos");
+                    dataMenu.click();
+                    await waitFor(() => {{
+                        const commands = [...root.querySelectorAll(".o_atlas_rs_ribbon_cmd")];
+                        return commands.some((cmd) => cmd.textContent.includes("Exportar PDF"));
+                    }}, "el menú Datos no mostró sus comandos");
+                    const homeMenu = [...root.querySelectorAll(".o_atlas_rs_menu_tab")].find(
+                        (tab) => tab.textContent.trim() === "Inicio"
+                    );
+                    homeMenu.click();
+                    await waitFor(() => {{
+                        const commands = [...root.querySelectorAll(".o_atlas_rs_ribbon_cmd")];
+                        return commands.some((cmd) => cmd.textContent.includes("Actualizar"));
+                    }}, "el menú Inicio no mostró sus comandos");
+
                     const iframe = root.querySelector(".o_atlas_rs_iframe");
                     await waitFor(() => {{
                         const doc = iframe.contentDocument;

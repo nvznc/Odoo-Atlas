@@ -83,6 +83,11 @@ export class ReportEditor extends Component {
             newVariant: "",
             newName: "",
             catalogSearch: "",
+            activeMenu: "inicio",
+            selectedSectionKey: "",
+            explorerKey: "root",
+            showExplorer: true,
+            showInspector: true,
         });
         onMounted(() => {
             this.load(this.props.action?.params?.template_id || false);
@@ -189,6 +194,340 @@ export class ReportEditor extends Component {
         );
     }
 
+    get selectedSection() {
+        const spec = this.state.draftSpec;
+        if (!spec || !Array.isArray(spec.sections)) {
+            return null;
+        }
+        return spec.sections.find((section) => section.key === this.state.selectedSectionKey) || null;
+    }
+
+    get selectedSectionIndex() {
+        const spec = this.state.draftSpec;
+        if (!spec || !Array.isArray(spec.sections)) {
+            return -1;
+        }
+        return spec.sections.findIndex((section) => section.key === this.state.selectedSectionKey);
+    }
+
+    get selectedSectionMeta() {
+        const section = this.selectedSection;
+        return section ? this.sectionMeta(section.key) : null;
+    }
+
+    get ribbonTabs() {
+        const template = this.state.template;
+        if (!template) {
+            return [];
+        }
+        const tabs = [
+            { key: "archivo", label: "Archivo" },
+            { key: "inicio", label: "Inicio" },
+            { key: "insertar", label: "Insertar" },
+            { key: "formato", label: "Formato" },
+        ];
+        if (!template.client_side) {
+            tabs.push({ key: "datos", label: "Datos" });
+        }
+        tabs.push({ key: "vista", label: "Vista" });
+        const meta = this.selectedSectionMeta;
+        if (this.selectedSection && meta) {
+            tabs.push({ key: "seccion", label: `Sección: ${meta.label}`, contextual: true });
+        }
+        return tabs;
+    }
+
+    get activeMenuKey() {
+        const tabs = this.ribbonTabs;
+        return tabs.some((tab) => tab.key === this.state.activeMenu) ? this.state.activeMenu : "inicio";
+    }
+
+    makeCmd(action, label, icon, disabled = false, title = "") {
+        return {
+            key: `${action}:${label}`,
+            action,
+            label,
+            icon,
+            disabled: Boolean(disabled),
+            title: title || label,
+        };
+    }
+
+    get activeRibbonGroups() {
+        const template = this.state.template;
+        if (!template) {
+            return [];
+        }
+        const busy = this.state.busy;
+        const dirty = this.dirty;
+        const hasLabels = Boolean(this.currentProfile && this.currentProfile.labels.length);
+        const groups = [];
+        const add = (label, commands) => {
+            const list = commands.filter(Boolean);
+            if (list.length) {
+                groups.push({ key: label.replace(/\s+/g, "_"), label, commands: list });
+            }
+        };
+        switch (this.activeMenuKey) {
+            case "archivo":
+                add("Formato", [
+                    this.makeCmd("new", "Nuevo", "fa-plus", busy),
+                    this.makeCmd("save", "Guardar", "fa-save", busy || !dirty),
+                    this.makeCmd("duplicate", "Duplicar", "fa-copy", busy || dirty),
+                ]);
+                add("Publicación", [
+                    this.makeCmd(
+                        "publish",
+                        this.publishLabel,
+                        "fa-cloud-upload",
+                        busy || !this.canPublish
+                    ),
+                    this.makeCmd("pdf", "PDF", "fa-file-pdf-o", busy || !this.canOpenPdf),
+                    this.makeCmd("history", "Versiones", "fa-history", busy),
+                ]);
+                break;
+            case "inicio":
+                add("Vista previa", [
+                    this.makeCmd("preview", "Actualizar", "fa-refresh", busy),
+                    this.makeCmd("save", "Guardar", "fa-save", busy || !dirty),
+                    this.makeCmd(
+                        "publish",
+                        this.publishLabel,
+                        "fa-cloud-upload",
+                        busy || !this.canPublish
+                    ),
+                ]);
+                add("Edición", [
+                    this.makeCmd("tab-design", "Diseño", "fa-paint-brush"),
+                    this.makeCmd("tab-sections", "Secciones", "fa-th-list"),
+                    this.makeCmd("tab-texts", "Textos", "fa-font", !hasLabels),
+                ]);
+                add("Paneles", [
+                    this.makeCmd(
+                        "toggle-explorer",
+                        this.state.showExplorer ? "Ocultar explorador" : "Mostrar explorador",
+                        "fa-sitemap"
+                    ),
+                    this.makeCmd(
+                        "toggle-inspector",
+                        this.state.showInspector ? "Ocultar inspector" : "Mostrar inspector",
+                        "fa-sliders"
+                    ),
+                ]);
+                break;
+            case "insertar":
+                add("Bloques del formato", [
+                    this.makeCmd("tab-sections", "Secciones", "fa-th-list"),
+                    this.makeCmd("tab-texts", "Etiquetas y textos", "fa-font", !hasLabels),
+                    this.makeCmd("tab-catalog", "Catálogo de reportes", "fa-cubes"),
+                ]);
+                add("Navegación", [
+                    this.makeCmd(
+                        "toggle-explorer",
+                        this.state.showExplorer ? "Ocultar explorador" : "Mostrar explorador",
+                        "fa-sitemap"
+                    ),
+                    this.makeCmd("tab-design", "Estilo general", "fa-paint-brush"),
+                ]);
+                break;
+            case "formato":
+                add("Estilo", [
+                    this.makeCmd("tab-design", "Abrir diseño", "fa-paint-brush"),
+                    this.makeCmd(
+                        "toggle-compact",
+                        template.client_side
+                            ? "Tablas compactas"
+                            : this.state.draftSpec.style.compact
+                              ? "Tablas normales"
+                              : "Tablas compactas",
+                        "fa-table",
+                        template.client_side
+                    ),
+                ]);
+                add("Secciones", [
+                    this.makeCmd("tab-sections", "Ordenar secciones", "fa-th-list"),
+                    this.makeCmd("preview", "Vista previa", "fa-refresh", busy),
+                ]);
+                break;
+            case "datos":
+                add("Documento de prueba", [
+                    this.makeCmd("preview", "Actualizar vista previa", "fa-refresh", busy),
+                    this.makeCmd("pdf", "Exportar PDF", "fa-file-pdf-o", busy || !this.canOpenPdf),
+                ]);
+                add("Fuente", [this.makeCmd("tab-design", "Ajustes generales", "fa-cog")]);
+                break;
+            case "vista":
+                add("Paneles", [
+                    this.makeCmd(
+                        "toggle-explorer",
+                        this.state.showExplorer ? "Ocultar explorador" : "Mostrar explorador",
+                        "fa-sitemap"
+                    ),
+                    this.makeCmd(
+                        "toggle-inspector",
+                        this.state.showInspector ? "Ocultar inspector" : "Mostrar inspector",
+                        "fa-sliders"
+                    ),
+                ]);
+                add("Sesión", [
+                    this.makeCmd("preview", "Actualizar vista previa", "fa-refresh", busy),
+                    this.makeCmd("history", "Versiones", "fa-history", busy),
+                ]);
+                break;
+            case "seccion": {
+                const section = this.selectedSection;
+                if (section) {
+                    add("Sección seleccionada", [
+                        this.makeCmd(
+                            "section-toggle",
+                            section.enabled ? "Ocultar sección" : "Mostrar sección",
+                            section.enabled ? "fa-eye-slash" : "fa-eye",
+                            busy
+                        ),
+                        this.makeCmd(
+                            "section-up",
+                            "Subir",
+                            "fa-arrow-up",
+                            busy || this.selectedSectionIndex <= 0
+                        ),
+                        this.makeCmd(
+                            "section-down",
+                            "Bajar",
+                            "fa-arrow-down",
+                            busy ||
+                                this.selectedSectionIndex >= this.state.draftSpec.sections.length - 1
+                        ),
+                    ]);
+                    add("Propiedades", [
+                        this.makeCmd("section-options", "Editar opciones", "fa-sliders"),
+                        this.makeCmd("tab-texts", "Textos", "fa-font", !hasLabels),
+                    ]);
+                }
+                break;
+            }
+            default:
+                break;
+        }
+        return groups;
+    }
+
+    get ribbonContextLabel() {
+        const template = this.state.template;
+        if (!template) {
+            return "";
+        }
+        if (this.activeMenuKey === "seccion" && this.selectedSectionMeta) {
+            return [this.selectedSectionMeta.label, this.selectedSectionMeta.help]
+                .filter(Boolean)
+                .join(". ");
+        }
+        if (this.activeMenuKey === "datos" && !template.client_side) {
+            const count = (template.records || []).length;
+            return `${template.model || "Documento"} · ${count} registro(s) de prueba`;
+        }
+        if (this.activeMenuKey === "formato") {
+            return `Perfil ${template.profile_label} · ${template.variant_label}`;
+        }
+        return `${template.profile_label} · ${template.variant_label}`;
+    }
+
+    get explorerNodes() {
+        const template = this.state.template;
+        if (!template) {
+            return [];
+        }
+        const nodes = [
+            {
+                key: "root",
+                depth: 0,
+                icon: "fa-file-text-o",
+                label: template.name,
+                meta: template.variant_label || "",
+            },
+            {
+                key: "document",
+                depth: 1,
+                icon: "fa-file-o",
+                label: "Documento y datos",
+                meta: template.client_side
+                    ? "Vista previa"
+                    : `${(template.records || []).length} registros`,
+                menu: "datos",
+                tab: "design",
+            },
+            {
+                key: "style",
+                depth: 1,
+                icon: "fa-paint-brush",
+                label: "Estilo y tipografía",
+                meta: template.theme_mode ? "Tema" : "",
+                menu: "formato",
+                tab: "design",
+            },
+        ];
+        const spec = this.state.draftSpec;
+        if (spec && Array.isArray(spec.sections) && spec.sections.length) {
+            const visible = spec.sections.filter((section) => section.enabled).length;
+            nodes.push({
+                key: "sections",
+                depth: 1,
+                icon: "fa-th-list",
+                label: "Secciones",
+                meta: `${visible}/${spec.sections.length}`,
+                menu: "insertar",
+                tab: "sections",
+            });
+            for (const section of spec.sections) {
+                const meta = this.sectionMeta(section.key);
+                nodes.push({
+                    key: `section:${section.key}`,
+                    depth: 2,
+                    icon: section.enabled ? "fa-check-square-o" : "fa-square-o",
+                    label: meta.label,
+                    meta: section.enabled ? "Visible" : "Oculta",
+                    menu: "seccion",
+                    tab: "sections",
+                    sectionKey: section.key,
+                });
+            }
+        }
+        if (this.currentProfile && this.currentProfile.labels.length) {
+            nodes.push({
+                key: "texts",
+                depth: 1,
+                icon: "fa-font",
+                label: "Etiquetas y textos",
+                meta: `${this.currentProfile.labels.length}`,
+                menu: "insertar",
+                tab: "texts",
+            });
+        }
+        nodes.push({
+            key: "catalog",
+            depth: 1,
+            icon: "fa-cubes",
+            label: "Catálogo de reportes",
+            meta: "",
+            menu: "insertar",
+            tab: "catalog",
+        });
+        if (template.id) {
+            nodes.push({
+                key: "history",
+                depth: 1,
+                icon: "fa-history",
+                label: "Versiones publicadas",
+                meta: template.state === "published" ? `v${template.version}` : "Borrador",
+                menu: "archivo",
+                action: "history",
+            });
+        }
+        return nodes.map((node) => ({
+            ...node,
+            active: node.key === this.state.explorerKey,
+        }));
+    }
+
     // ------------------------------------------------------------------
     // Carga y aplicación de datos
     // ------------------------------------------------------------------
@@ -205,6 +544,8 @@ export class ReportEditor extends Component {
             this.state.templates = data.templates || [];
             this.state.showHistory = false;
             this.state.showNew = false;
+            this.state.activeMenu = "inicio";
+            this.state.explorerKey = "root";
             this.state.recordId = false;
             this.state.previewNonce = 0;
             if (data.selected) {
@@ -229,6 +570,9 @@ export class ReportEditor extends Component {
         this.state.posPreviewHtml = "";
         this.state.previewLoading = false;
         this.state.error = "";
+        this.state.activeMenu = "inicio";
+        this.state.selectedSectionKey = "";
+        this.state.explorerKey = "root";
     }
 
     applyPayload(payload, refresh = true, resetRecord = true) {
@@ -243,6 +587,12 @@ export class ReportEditor extends Component {
             paperformat_id: payload.paperformat_id || false,
         };
         this.state.savedSettingsJson = JSON.stringify(this.state.settings);
+        const sectionKeys = ((this.state.draftSpec && this.state.draftSpec.sections) || []).map(
+            (section) => section.key
+        );
+        if (!sectionKeys.includes(this.state.selectedSectionKey)) {
+            this.state.selectedSectionKey = sectionKeys[0] || "";
+        }
         const records = payload.records || [];
         if (resetRecord || !records.some((record) => record.id === this.state.recordId)) {
             this.state.recordId = records.length ? records[0].id : false;
@@ -663,6 +1013,120 @@ export class ReportEditor extends Component {
         }
     }
 
+    selectMenu(menuKey) {
+        this.state.activeMenu = menuKey;
+    }
+
+    selectSection(sectionKey) {
+        if (!sectionKey) {
+            return;
+        }
+        this.state.selectedSectionKey = sectionKey;
+        this.state.explorerKey = `section:${sectionKey}`;
+        this.state.activeTab = "sections";
+        this.state.activeMenu = "seccion";
+    }
+
+    onSectionToggle(sectionKey, ev) {
+        this.selectSection(sectionKey);
+        this.toggleSection(sectionKey, ev);
+    }
+
+    onExplorerClick(node) {
+        if (!node) {
+            return;
+        }
+        this.state.explorerKey = node.key;
+        if (node.action) {
+            this.runRibbonCommand(
+                this.makeCmd(node.action, node.label || "Acción", node.icon || "fa-cog")
+            );
+            return;
+        }
+        if (node.sectionKey) {
+            this.state.selectedSectionKey = node.sectionKey;
+        }
+        if (node.tab) {
+            this.state.activeTab = node.tab;
+        }
+        if (node.menu) {
+            this.state.activeMenu = node.menu;
+        }
+        if (node.sectionKey) {
+            this.state.activeTab = "sections";
+            this.state.activeMenu = "seccion";
+        }
+    }
+
+    async runRibbonCommand(cmd) {
+        if (!cmd || cmd.disabled) {
+            return;
+        }
+        switch (cmd.action) {
+            case "new":
+                this.openNewForm();
+                break;
+            case "save":
+                await this.save(false, true);
+                break;
+            case "publish":
+                await this.publish();
+                break;
+            case "preview":
+                await this.refreshPreview(true);
+                break;
+            case "pdf":
+                await this.openPdf();
+                break;
+            case "history":
+                await this.openHistory();
+                break;
+            case "duplicate":
+                await this.duplicateTemplate();
+                break;
+            case "tab-design":
+                this.selectTab("design");
+                break;
+            case "tab-sections":
+                this.selectTab("sections");
+                break;
+            case "tab-texts":
+                this.selectTab("texts");
+                break;
+            case "tab-catalog":
+                this.selectTab("catalog");
+                break;
+            case "toggle-compact":
+                if (this.state.draftSpec && !this.state.template.client_side) {
+                    this.state.draftSpec.style.compact = !this.state.draftSpec.style.compact;
+                }
+                break;
+            case "toggle-explorer":
+                this.state.showExplorer = !this.state.showExplorer;
+                break;
+            case "toggle-inspector":
+                this.state.showInspector = !this.state.showInspector;
+                break;
+            case "section-toggle":
+                if (this.selectedSection) {
+                    this.selectedSection.enabled = !this.selectedSection.enabled;
+                }
+                break;
+            case "section-up":
+                this.moveSection(this.selectedSectionIndex, -1);
+                break;
+            case "section-down":
+                this.moveSection(this.selectedSectionIndex, 1);
+                break;
+            case "section-options":
+                this.selectTab("sections");
+                this.state.activeMenu = "seccion";
+                break;
+            default:
+                break;
+        }
+    }
+
     toggleSection(sectionKey, ev) {
         const section = this.state.draftSpec.sections.find((item) => item.key === sectionKey);
         if (section) {
@@ -699,6 +1163,13 @@ export class ReportEditor extends Component {
 
     selectTab(tab) {
         this.state.activeTab = tab;
+        if (tab === "design") {
+            this.state.activeMenu = "formato";
+        } else if (tab === "sections") {
+            this.state.activeMenu = this.selectedSection ? "seccion" : "insertar";
+        } else if (tab === "texts" || tab === "catalog") {
+            this.state.activeMenu = "insertar";
+        }
     }
 
     clearError() {

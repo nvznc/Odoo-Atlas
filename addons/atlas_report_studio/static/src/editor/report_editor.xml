@@ -60,6 +60,35 @@
                 </div>
             </header>
 
+            <nav class="o_atlas_rs_menubar" t-if="state.template" aria-label="Menú del formato">
+                <button type="button" t-foreach="ribbonTabs" t-as="tab" t-key="tab.key"
+                        t-att-class="(tab.key === activeMenuKey ? 'o_atlas_rs_menu_tab o_atlas_rs_menu_tab_active' : 'o_atlas_rs_menu_tab') + (tab.contextual ? ' o_atlas_rs_menu_tab_context' : '')"
+                        t-on-click="() => this.selectMenu(tab.key)">
+                    <t t-out="tab.label"/>
+                </button>
+            </nav>
+
+            <div class="o_atlas_rs_ribbon" t-if="state.template">
+                <div class="o_atlas_rs_ribbon_groups">
+                    <div class="o_atlas_rs_ribbon_group" t-foreach="activeRibbonGroups"
+                         t-as="group" t-key="group.key">
+                        <div class="o_atlas_rs_ribbon_commands">
+                            <button type="button" class="o_atlas_rs_ribbon_cmd"
+                                    t-foreach="group.commands" t-as="cmd"
+                                    t-key="cmd.key" t-att-disabled="cmd.disabled"
+                                    t-att-title="cmd.title"
+                                    t-on-click="() => this.runRibbonCommand(cmd)">
+                                <i t-att-class="'fa ' + cmd.icon"/>
+                                <span t-out="cmd.label"/>
+                            </button>
+                        </div>
+                        <div class="o_atlas_rs_ribbon_group_label" t-out="group.label"/>
+                    </div>
+                </div>
+                <div class="o_atlas_rs_ribbon_context" t-if="ribbonContextLabel"
+                     t-out="ribbonContextLabel"/>
+            </div>
+
             <div class="o_atlas_rs_alert" t-if="state.error">
                 <i class="fa fa-exclamation-triangle"/>
                 <span t-out="state.error"/>
@@ -74,7 +103,7 @@
             </div>
 
             <div class="o_atlas_rs_workspace" t-else="">
-                <aside class="o_atlas_rs_sidebar">
+                <aside t-att-class="state.template and state.showExplorer ? 'o_atlas_rs_sidebar o_atlas_rs_sidebar_with_explorer' : 'o_atlas_rs_sidebar'">
                     <div class="o_atlas_rs_panel_header">
                         <span>Formatos</span>
                         <button type="button" class="o_atlas_rs_btn o_atlas_rs_btn_small"
@@ -135,6 +164,25 @@
                                       t-if="item.state === 'published' and !item.has_unpublished_changes">Publicado</span>
                             </span>
                         </button>
+                    </div>
+
+                    <div class="o_atlas_rs_explorer" t-if="state.template and state.showExplorer">
+                        <div class="o_atlas_rs_panel_header">
+                            <span>Explorador del formato</span>
+                            <span class="o_atlas_rs_badge o_atlas_rs_badge_info"
+                                  t-out="state.template.variant_label"/>
+                        </div>
+                        <div class="o_atlas_rs_explorer_tree">
+                            <button type="button" t-foreach="explorerNodes" t-as="node"
+                                    t-key="node.key"
+                                    t-att-class="'o_atlas_rs_explorer_node o_atlas_rs_explorer_depth_' + node.depth + (node.depth === 0 ? ' o_atlas_rs_explorer_node_root' : '') + (node.active ? ' o_atlas_rs_explorer_node_active' : '')"
+                                    t-on-click="() => this.onExplorerClick(node)">
+                                <i t-att-class="'fa ' + node.icon + ' o_atlas_rs_explorer_icon'"/>
+                                <span class="o_atlas_rs_explorer_label" t-out="node.label"/>
+                                <span class="o_atlas_rs_explorer_meta" t-if="node.meta"
+                                      t-out="node.meta"/>
+                            </button>
+                        </div>
                     </div>
                 </aside>
 
@@ -199,7 +247,7 @@
                     </t>
                 </main>
 
-                <aside class="o_atlas_rs_props" t-if="state.template">
+                <aside class="o_atlas_rs_props" t-if="state.template and state.showInspector">
                     <div class="o_atlas_rs_tabs">
                         <button type="button" t-att-class="state.activeTab === 'design' ? 'o_atlas_rs_tab o_atlas_rs_tab_active' : 'o_atlas_rs_tab'"
                                 t-on-click="() => this.selectTab('design')">Diseño</button>
@@ -309,11 +357,12 @@
                                 vista previa al guardar.
                             </p>
                             <div t-foreach="state.draftSpec.sections" t-as="section" t-key="section.key"
-                                 t-att-class="section.enabled ? 'o_atlas_rs_section_card o_atlas_rs_section_card_on' : 'o_atlas_rs_section_card'">
+                                 t-att-id="'atlas-section-card-' + section.key"
+                                 t-att-class="'o_atlas_rs_section_card' + (section.enabled ? ' o_atlas_rs_section_card_on' : '') + (section.key === state.selectedSectionKey ? ' o_atlas_rs_section_card_selected' : '')">
                                 <div class="o_atlas_rs_section_head">
                                     <label class="o_atlas_rs_check">
                                         <input type="checkbox" t-att-checked="section.enabled"
-                                               t-on-change="(ev) => this.toggleSection(section.key, ev)"/>
+                                               t-on-change="(ev) => this.onSectionToggle(section.key, ev)"/>
                                         <span class="o_atlas_rs_section_title"
                                               t-out="sectionMeta(section.key).label"/>
                                     </label>

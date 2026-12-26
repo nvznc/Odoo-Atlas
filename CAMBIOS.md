@@ -2794,3 +2794,111 @@ normalización de caché local y aislamiento del documento fiscal TFHKA.
    partes de horas.
 3. Certificar variantes legales por localización con pruebas de regresión
    específicas.
+
+---
+
+## 35. Atlas Formatos: menú dinámico tipo Report Builder y corrección CSS del editor (2026-12-26)
+
+Se amplía `atlas_report_studio` a la versión `19.0.1.10.0` con una interfaz de
+editor tipo Crystal Reports / Digital Metaphors Report Builder: cinta dinámica
+de comandos, pestañas contextuales y explorador jerárquico del formato. Además
+se corrige el error de compilación SCSS que dejaba el editor sin estilos en
+producción.
+
+### 35.1 Corrección del CSS del editor
+
+- **Causa raíz:** `report_editor.scss` usaba `width: min(460px, 92%)`. El
+  compilador Sass de Odoo 19 la interpretaba como función Sass `min()` con
+  unidades incompatibles (`%` y `px`), abortaba la compilación de
+  `web.assets_web` y Odoo servía el CSS de respaldo con el mensaje
+  `A css error occured, using an old style to render this page`.
+- **Solución:** se reemplazó por `width: 92%; max-width: 460px;` y se agregó
+  una prueba de compilación SCSS con `libsass` (`test_editor_assets.py`) que
+  verifica que el bundle del editor compile y genere las reglas de menú,
+  cinta y explorador sin `css_error_message`.
+- En producción se regeneró el bundle de assets y el CSS resultante ya incluye
+  `.o_atlas_report_studio`, `.o_atlas_rs_menubar`, `.o_atlas_rs_ribbon` y
+  `.o_atlas_rs_explorer_node`.
+
+### 35.2 Menú dinámico y explorador tipo Report Builder
+
+- **Barra de menú dinámica:**
+  - pestañas base: **Archivo, Inicio, Insertar, Formato, Datos, Vista**;
+  - **Datos** solo aparece en formatos de servidor; en POS/tema se adapta el
+    conjunto de comandos;
+  - pestaña contextual **Sección: <nombre>** cuando hay una sección
+    seleccionada.
+- **Cinta (ribbon) dinámica:**
+  - cada pestaña calcula sus grupos y comandos según el perfil, si el formato
+    es POS/tema, el estado del borrador, si hay cambios sin guardar y la
+    sección seleccionada;
+  - comandos disponibles: Nuevo, Guardar, Duplicar, Publicar, PDF, Versiones,
+    Actualizar vista previa, abrir pestañas de Diseño/Secciones/Textos/Catálogo,
+    alternar tablas compactas, mostrar/ocultar explorador e inspector, subir,
+    bajar, ocultar o mostrar la sección seleccionada;
+  - los comandos deshabilitados reflejan el estado real del editor.
+- **Explorador del formato:**
+  - árbol jerárquico en el panel izquierdo con el formato raíz;
+  - nodos dinámicos: Documento y datos, Estilo y tipografía, Secciones,
+    cada sección con estado Visible/Oculta, Etiquetas y textos, Catálogo de
+    reportes y Versiones publicadas;
+  - al seleccionar un nodo se sincronizan la pestaña del inspector, la cinta
+    activa, la sección contextual y el resaltado de la tarjeta de sección.
+- **Panel de propiedades:** conserva las pestañas Diseño, Secciones, Textos y
+  Catálogo; el inspector se puede ocultar o mostrar desde la cinta.
+- **Estilos nuevos:** menubar, ribbon, grupos y comandos, contexto de sección,
+  explorador con profundidades y estado activo, y tarjeta de sección
+  seleccionada.
+
+### 35.3 Pruebas realizadas
+
+- Base temporal aislada `odoo_report_test` con Odoo `19.0-20261023`,
+  `account`, `sale_management`, `purchase_stock`, `mrp`, `point_of_sale`,
+  `product_custom_margin`, `atlas_report_studio` y
+  `atlas_report_studio_pos`:
+  `--test-tags=/atlas_report_studio,/atlas_report_studio_pos,-atlas_report_ui`:
+  **75 pruebas, 0 fallos, 0 errores** (65 del addon principal y 10 del puente
+  POS).
+- Nueva prueba `test_editor_scss_compiles_without_css_fallback`: compila el
+  SCSS del editor y valida los selectores de menú, ribbon y explorador.
+- Pruebas de humo UI con Edge headless (etiqueta `atlas_report_ui`):
+  **2 pruebas, 0 fallos**, ampliadas para verificar:
+  - existencia de los menús dinámicos Archivo, Inicio, Insertar, Formato, Datos
+    y Vista;
+  - nodos del explorador del formato;
+  - cambio de comandos al seleccionar Datos (Exportar PDF) y al volver a Inicio
+    (Actualizar).
+- `node --check` del editor, parseo XML, Ruff check/format y `compileall`: OK.
+- Despliegue local: módulo actualizado en la base `odoo`, assets regenerados y
+  servicio `odoo-server-19.0` reiniciado; CSS de producción verificado con las
+  reglas nuevas y sin mensaje de error CSS.
+
+### 35.4 Archivos modificados
+
+- `addons/atlas_report_studio/__manifest__.py`: versión `19.0.1.10.0`.
+- `addons/atlas_report_studio/static/src/editor/report_editor.scss`:
+  corrección de `min()` incompatible y estilos de menú, ribbon y explorador.
+- `addons/atlas_report_studio/static/src/editor/report_editor.js`: estado de
+  menú/selección, pestañas y grupos dinámicos, comandos, explorador, sección
+  contextual y sincronización con el inspector.
+- `addons/atlas_report_studio/static/src/editor/report_editor.xml`: barra de
+  menú, ribbon dinámico, explorador, tarjetas de sección seleccionables y
+  panel de propiedades ocultable.
+- `addons/atlas_report_studio/tests/test_editor_assets.py`: prueba de
+  compilación SCSS.
+- `addons/atlas_report_studio/tests/__init__.py`: registro de la prueba.
+- `addons/atlas_report_studio/tests/test_ui.py`: verificaciones del menú
+  dinámico y del explorador.
+- `addons/atlas_report_studio/README.md`, `README.md` raíz y `CAMBIOS.md`.
+
+### 35.5 Pendientes
+
+1. Evaluar un renderer OWL propio para el cuerpo del ticket POS no fiscal,
+   condicionado a pruebas conjuntas con `pos_bcv_multi_currency`,
+   `pos_ve_fiscal` y `pos_kitchen_direct_print`.
+2. Otros documentos de módulos instalados en producción: WIP, tareas/proyecto o
+   partes de horas.
+3. Certificar variantes legales por localización con pruebas de regresión
+   específicas.
+4. Evolucionar el explorador a edición directa de campos insertables sobre la
+   vista previa (arrastrar/soltar) manteniendo el contrato de datos validado.

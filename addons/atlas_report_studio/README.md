@@ -5,7 +5,7 @@ Permite diseñar la presentación de facturas, notas de crédito, presupuestos,
 órdenes de venta, solicitudes de cotización y órdenes de compra con vista previa
 real, versionado, publicación y rollback, sin escribir QWeb ni código.
 
-- **Versión:** `19.0.1.9.0`
+- **Versión:** `19.0.1.10.0`
 - **Licencia:** LGPL-3
 - **Dependencias:** `web`
 - **Repositorio:** <https://github.com/nvznc/Odoo-Atlas>
@@ -118,8 +118,19 @@ con un **tema visual por CSS**:
 
 ## 4. Editor
 
-- **Panel izquierdo:** formatos de la compañía y creación de un borrador nuevo
-  por perfil y variante.
+- **Menú dinámico tipo Report Builder:** barra de menú contextual con
+  **Archivo, Inicio, Insertar, Formato, Datos, Vista** y una pestaña contextual
+  **Sección: <nombre>** cuando hay una sección seleccionada. Cada pestaña
+  muestra una cinta (ribbon) de comandos calculada según el perfil, el estado
+  del borrador y la selección: publicar, guardar, duplicar, PDF, versiones,
+  actualizar vista previa, alternar tablas compactas, mostrar/ocultar paneles,
+  subir/bajar u ocultar la sección activa.
+- **Explorador del formato:** árbol jerárquico dinámico en el panel izquierdo
+  con el formato raíz, documento y datos, estilo, secciones (con estado
+  visible/oculta), etiquetas, catálogo y versiones. Al seleccionar un nodo se
+  sincronizan la cinta, el inspector y la sección contextual.
+- **Panel izquierdo:** formatos de la compañía, creación de un borrador nuevo
+  por perfil y variante y explorador del formato.
 - **Centro:** vista previa HTML con un documento real de la compañía. El botón
   **PDF** abre la generación PDF con la vista de trabajo. Si la variante aún no
   tiene documentos, se muestra un aviso y no se permite publicar.

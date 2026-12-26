@@ -1,3 +1,4 @@
+from . import test_editor_assets
 from . import test_compiler
 from . import test_security
 from . import test_lifecycle
