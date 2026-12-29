@@ -43,6 +43,7 @@ class AccountMove(models.Model):
         "invoice_line_ids.price_subtotal",
         "invoice_line_ids.discount",
         "invoice_line_ids.margin_global_discount_applied_percent",
+        "invoice_line_ids.margin_global_discount2_applied_percent",
         "invoice_line_ids.display_type",
         "invoice_line_ids.product_id",
     )
@@ -57,12 +58,42 @@ class AccountMove(models.Model):
         "margin_global_discount_applied_value",
         "invoice_line_ids.price_subtotal",
         "invoice_line_ids.margin_global_discount_applied_percent",
+        "invoice_line_ids.margin_global_discount2_applied_percent",
         "invoice_line_ids.display_type",
         "invoice_line_ids.product_id",
     )
     def _compute_margin_global_discount_is_pending(self):
         """Recalcula si el descuento global quedó pendiente de aplicar."""
         return super()._compute_margin_global_discount_is_pending()
+
+    @api.depends(
+        "margin_global_discount2_type",
+        "margin_global_discount2_value",
+        "invoice_line_ids.price_subtotal",
+        "invoice_line_ids.discount",
+        "invoice_line_ids.margin_global_discount_applied_percent",
+        "invoice_line_ids.margin_global_discount2_applied_percent",
+        "invoice_line_ids.display_type",
+        "invoice_line_ids.product_id",
+    )
+    def _compute_margin_global_discount2_amount(self):
+        """Recalcula el monto estimado del segundo descuento global."""
+        return super()._compute_margin_global_discount2_amount()
+
+    @api.depends(
+        "margin_global_discount2_type",
+        "margin_global_discount2_value",
+        "margin_global_discount2_applied_type",
+        "margin_global_discount2_applied_value",
+        "invoice_line_ids.price_subtotal",
+        "invoice_line_ids.margin_global_discount_applied_percent",
+        "invoice_line_ids.margin_global_discount2_applied_percent",
+        "invoice_line_ids.display_type",
+        "invoice_line_ids.product_id",
+    )
+    def _compute_margin_global_discount2_is_pending(self):
+        """Recalcula si el segundo descuento global quedó pendiente de aplicar."""
+        return super()._compute_margin_global_discount2_is_pending()
 
     @api.onchange("margin_binance_rate", "margin_bcv_rate")
     def _onchange_margin_rates(self):
@@ -147,6 +178,14 @@ class AccountMove(models.Model):
                     if self.margin_global_discount_applied_value
                     else 0.0
                 ),
+                "global_discount2_type": self.margin_global_discount2_applied_type or False,
+                "global_discount2_value": self.margin_global_discount2_applied_value or 0.0,
+                "global_discount2_amount": (
+                    self.margin_global_discount2_amount
+                    if self.margin_global_discount2_applied_value
+                    else 0.0
+                ),
+                "global_discount2_reason": self.margin_global_discount2_reason or False,
                 "binance_rate": self.margin_binance_rate or 0.0,
                 "bcv_rate": self.margin_bcv_rate or 0.0,
                 "reason": self.margin_global_discount_reason or False,

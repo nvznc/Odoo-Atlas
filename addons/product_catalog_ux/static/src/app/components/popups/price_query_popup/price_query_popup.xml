@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="product_catalog_ux.PriceQueryPopup">
+        <Dialog title.translate="Consulta de precio" size="'lg'" contentClass="'o_price_query_popup'">
+            <div class="o_price_query_body d-flex flex-column gap-2">
+                <div class="input-group input-group-lg">
+                    <span class="input-group-text bg-view">
+                        <i class="fa fa-search" aria-hidden="true"/>
+                    </span>
+                    <input
+                        type="text"
+                        class="form-control o_price_query_search"
+                        t-ref="autofocus"
+                        t-att-value="state.searchWord"
+                        placeholder.translate="Buscar producto..."
+                        aria-label.translate="Buscar producto..."
+                        t-on-input="onSearchInput"
+                    />
+                </div>
+
+                <div t-if="!hasSearch" class="text-muted text-center py-4 o_price_query_empty">
+                    Escriba para buscar un producto
+                </div>
+                <t t-elif="result.products.length">
+                    <div t-if="result.truncated" class="alert alert-info py-2 mb-0 o_price_query_truncated">
+                        Se muestran los primeros <t t-esc="maxResults"/> resultados. Escriba más palabras para refinar la búsqueda.
+                    </div>
+                    <div class="o_price_query_results d-flex flex-column gap-2">
+                        <div
+                            t-foreach="result.products"
+                            t-as="product"
+                            t-key="product.id"
+                            class="o_price_query_result border rounded p-2 d-flex flex-column flex-md-row align-items-md-center justify-content-between gap-2"
+                        >
+                            <div class="flex-grow-1 overflow-hidden">
+                                <div class="fw-bolder text-truncate o_price_query_name" t-esc="product.displayName"/>
+                                <div class="small o_price_query_prices">
+                                    <span class="me-3">
+                                        Precio sin IVA:
+                                        <span class="fw-bold o_price_query_price_excl" t-esc="formatPrice(product, 'priceWithoutTax')"/>
+                                    </span>
+                                    <span>
+                                        Precio con IVA:
+                                        <span class="fw-bold o_price_query_price_incl" t-esc="formatPrice(product, 'priceWithTax')"/>
+                                    </span>
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                class="btn btn-primary btn-lg o_price_query_add flex-shrink-0"
+                                t-on-click="() => this.addProduct(product)"
+                            >
+                                Agregar
+                            </button>
+                        </div>
+                    </div>
+                </t>
+                <div t-else="" class="text-muted text-center py-4 o_price_query_no_results">
+                    No se encontraron productos
+                </div>
+            </div>
+            <t t-set-slot="footer">
+                <button type="button" class="btn btn-secondary btn-lg o_price_query_close" t-on-click="() => props.close()">
+                    Cerrar
+                </button>
+            </t>
+        </Dialog>
+    </t>
+
+</templates>

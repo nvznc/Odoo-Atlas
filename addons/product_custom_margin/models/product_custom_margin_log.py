@@ -106,6 +106,22 @@ class ProductCustomMarginLog(models.Model):
         readonly=True,
     )
     reason = fields.Char(string="Motivo del descuento", readonly=True)
+    global_discount2_type = fields.Selection(
+        selection=GLOBAL_DISCOUNT_TYPES,
+        string="Tipo de descuento global 2",
+        readonly=True,
+    )
+    global_discount2_value = fields.Float(
+        string="Descuento global 2 aplicado",
+        digits=(16, 2),
+        readonly=True,
+    )
+    global_discount2_amount = fields.Float(
+        string="Monto del descuento global 2",
+        digits=AMOUNT_DIGITS,
+        readonly=True,
+    )
+    global_discount2_reason = fields.Char(string="Motivo del descuento global 2", readonly=True)
 
     def _current_state_for_log(self):
         """Devuelve el estado actual del producto para la compañía del registro."""

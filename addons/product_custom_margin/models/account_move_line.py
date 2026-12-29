@@ -1,4 +1,4 @@
-from odoo import api, fields, models
+from odoo import Command, api, fields, models
 
 from .margin_mixin import AMOUNT_DIGITS, CTX_GLOBAL_SYNC
 
@@ -148,13 +148,15 @@ class AccountMoveLine(models.Model):
 
     @api.onchange("margin_tax_percent")
     def _onchange_margin_tax_percent(self):
-        """Al cambiar el % de IVA recalcula el monto de IVA y el precio final."""
+        """Al cambiar el % de IVA recalcula IVA, precio final e impuesto de compra."""
         self._margin_onchange_dispatch("margin_tax_percent")
+        self._margin_sync_purchase_taxes_from_tax_percent()
 
     @api.onchange("margin_tax_amount_usd")
     def _onchange_margin_tax_amount(self):
-        """Al cambiar el monto de IVA recalcula el % de IVA y el precio final."""
+        """Al cambiar el monto de IVA recalcula % IVA, precio final e impuesto de compra."""
         self._margin_onchange_dispatch("margin_tax_amount_usd")
+        self._margin_sync_purchase_taxes_from_tax_percent()
 
     @api.onchange("margin_final_price_usd")
     def _onchange_margin_final_price(self):
@@ -171,6 +173,18 @@ class AccountMoveLine(models.Model):
         init_lines = lines.with_context(**{CTX_LINE_SYNC: True})
         for line, vals in zip(init_lines, vals_list, strict=True):
             line._margin_initialize_line(vals)
+            if (
+                ("margin_tax_percent" in vals or "margin_tax_amount_usd" in vals)
+                and line.move_id.move_type == "in_invoice"
+                and line.display_type == "product"
+                and line.product_id
+                and line._margin_create_should_sync_purchase_taxes(vals)
+            ):
+                taxes = line._get_margin_purchase_taxes_for_percent()
+                if taxes != line.tax_ids:
+                    line.with_context(**{CTX_LINE_SYNC: True}).write(
+                        {"tax_ids": [Command.set(taxes.ids)]}
+                    )
         return lines
 
     def write(self, vals):
@@ -182,4 +196,19 @@ class AccountMoveLine(models.Model):
         if not self.env.context.get(CTX_GLOBAL_SYNC):
             self._margin_reapply_global_discount_if_needed(vals)
         self._margin_after_write(vals, TRIGGER_FIELDS, product_changed)
+        if (
+            ("margin_tax_percent" in vals or "margin_tax_amount_usd" in vals)
+            and "tax_ids" not in vals
+            and not self.env.context.get(CTX_GLOBAL_SYNC)
+        ):
+            for line in self.filtered(
+                lambda l: l.product_id
+                and l.display_type == "product"
+                and l.move_id.move_type == "in_invoice"
+            ):
+                taxes = line._get_margin_purchase_taxes_for_percent()
+                if taxes != line.tax_ids:
+                    line.with_context(**{CTX_LINE_SYNC: True}).write(
+                        {"tax_ids": [Command.set(taxes.ids)]}
+                    )
         return res

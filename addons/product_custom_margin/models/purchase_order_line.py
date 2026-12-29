@@ -1,4 +1,4 @@
-from odoo import api, fields, models
+from odoo import Command, api, fields, models
 
 from .margin_mixin import AMOUNT_DIGITS, CTX_GLOBAL_SYNC
 
@@ -78,6 +78,46 @@ class PurchaseOrderLine(models.Model):
         line_uom = self.product_uom_id or self.product_id.uom_id
         return line_uom._compute_quantity(self.product_qty, self.product_id.uom_id, round=False)
 
+    def _margin_price_unit_from_cost(self, cost_usd):
+        """Calcula el precio unitario bruto de compra correspondiente al costo neto."""
+        self.ensure_one()
+        if self.display_type or not self.product_id:
+            return 0.0
+        company = self._margin_get_company()
+        currency = self.currency_id or company.currency_id
+        price = max(cost_usd or 0.0, 0.0)
+        order = self.order_id
+        if currency and company and currency != company.currency_id:
+            rate_date = (
+                order.date_order.date() if order.date_order else fields.Date.context_today(self)
+            )
+            price = company.currency_id._convert(price, currency, company, rate_date, round=False)
+        product = self.product_id
+        line_uom = self.product_uom_id or product.uom_id
+        if line_uom and product.uom_id and line_uom != product.uom_id:
+            price = product.uom_id._compute_price(price, line_uom)
+        included_taxes = self.tax_ids.filtered("price_include")
+        if included_taxes:
+            # Se usa una cantidad grande para que el redondeo de la moneda no
+            # distorsione la proporción entre el importe bruto y el neto.
+            tax_res = included_taxes.compute_all(
+                1.0,
+                currency=currency,
+                quantity=10000.0,
+                product=product,
+                partner=order.partner_id,
+            )
+            total_included = tax_res.get("total_included") or 0.0
+            total_excluded = tax_res.get("total_excluded") or 0.0
+            if total_excluded > 0:
+                price *= total_included / total_excluded
+        discount = max(self.discount or 0.0, 0.0)
+        if discount >= 100.0:
+            discount = 99.999999
+        if discount:
+            price /= 1.0 - discount / 100.0
+        return price
+
     @api.depends("margin_final_price_usd", "order_id.margin_bcv_rate")
     def _compute_margin_final_price_bs(self):
         """Convierte el precio final a bolívares con la tasa BCV de la orden."""
@@ -99,6 +139,16 @@ class PurchaseOrderLine(models.Model):
                     "margin_global_discount_applied_percent": (
                         self.margin_global_discount_applied_percent
                     ),
+                    "margin_global_discount2_applied_percent": (
+                        self.margin_global_discount2_applied_percent
+                    ),
+                    "margin_global_discount_base_cost_usd": (
+                        self.margin_global_discount_base_cost_usd
+                    ),
+                    "margin_global_discount_base_sale_price_usd": (
+                        self.margin_global_discount_base_sale_price_usd
+                    ),
+                    "margin_global_discount_base_saved": self.margin_global_discount_base_saved,
                 }
             )
         return res
@@ -143,8 +193,13 @@ class PurchaseOrderLine(models.Model):
 
     @api.onchange("margin_unit_cost_usd")
     def _onchange_margin_cost(self):
-        """Al cambiar el costo mantiene la ganancia y recalcula el precio."""
-        self._margin_onchange_dispatch("margin_unit_cost_usd")
+        """Al cambiar el costo mantiene la ganancia, recalcula el precio y sincroniza compra."""
+        for line in self:
+            line._margin_onchange_dispatch("margin_unit_cost_usd")
+            if line.product_id and not line.display_type:
+                new_price = line._margin_price_unit_from_cost(line.margin_unit_cost_usd)
+                line.price_unit = new_price
+                line.technical_price_unit = new_price
 
     @api.onchange("margin_gain_percent")
     def _onchange_margin_gain(self):
@@ -158,13 +213,15 @@ class PurchaseOrderLine(models.Model):
 
     @api.onchange("margin_tax_percent")
     def _onchange_margin_tax_percent(self):
-        """Al cambiar el % de IVA recalcula el monto de IVA y el precio final."""
+        """Al cambiar el % de IVA recalcula IVA, precio final e impuesto de compra."""
         self._margin_onchange_dispatch("margin_tax_percent")
+        self._margin_sync_purchase_taxes_from_tax_percent()
 
     @api.onchange("margin_tax_amount_usd")
     def _onchange_margin_tax_amount(self):
-        """Al cambiar el monto de IVA recalcula el % de IVA y el precio final."""
+        """Al cambiar el monto de IVA recalcula % IVA, precio final e impuesto de compra."""
         self._margin_onchange_dispatch("margin_tax_amount_usd")
+        self._margin_sync_purchase_taxes_from_tax_percent()
 
     @api.onchange("margin_final_price_usd")
     def _onchange_margin_final_price(self):
@@ -181,10 +238,55 @@ class PurchaseOrderLine(models.Model):
         init_lines = lines.with_context(**{CTX_LINE_SYNC: True})
         for line, vals in zip(init_lines, vals_list, strict=True):
             line._margin_initialize_line(vals)
+            if (
+                "margin_unit_cost_usd" in vals
+                and not vals.get("price_unit")
+                and not line.display_type
+                and line.product_id
+            ):
+                price = line._margin_price_unit_from_cost(line.margin_unit_cost_usd)
+                line.write({"price_unit": price, "technical_price_unit": price})
+            if (
+                ("margin_tax_percent" in vals or "margin_tax_amount_usd" in vals)
+                and not line.display_type
+                and line.product_id
+                and line._margin_create_should_sync_purchase_taxes(vals)
+            ):
+                taxes = line._get_margin_purchase_taxes_for_percent()
+                if taxes != line.tax_ids:
+                    line.with_context(**{CTX_LINE_SYNC: True}).write(
+                        {"tax_ids": [Command.set(taxes.ids)]}
+                    )
         return lines
 
     def write(self, vals):
         """Recalcula los campos de margen cuando cambian entradas o se editan."""
+        if (
+            "margin_unit_cost_usd" in vals
+            and "price_unit" not in vals
+            and not self.env.context.get(CTX_LINE_SYNC)
+            and not self.env.context.get(CTX_GLOBAL_SYNC)
+        ):
+            priced_lines = self.filtered(lambda line: line.product_id and not line.display_type)
+            if len(priced_lines) > 1:
+                prices = {
+                    line.id: line._margin_price_unit_from_cost(vals["margin_unit_cost_usd"])
+                    for line in priced_lines
+                }
+                if len({round(price, 8) for price in prices.values()}) > 1:
+                    result = True
+                    for line in self:
+                        line_vals = dict(vals)
+                        if line.id in prices:
+                            line_vals["price_unit"] = prices[line.id]
+                            line_vals["technical_price_unit"] = prices[line.id]
+                        result = line.write(line_vals) and result
+                    return result
+                price = next(iter(prices.values()))
+                vals = {**vals, "price_unit": price, "technical_price_unit": price}
+            elif priced_lines:
+                price = priced_lines._margin_price_unit_from_cost(vals["margin_unit_cost_usd"])
+                vals = {**vals, "price_unit": price, "technical_price_unit": price}
         product_changed = "product_id" in vals
         res = super().write(vals)
         if self.env.context.get(CTX_LINE_SYNC):
@@ -192,4 +294,15 @@ class PurchaseOrderLine(models.Model):
         if not self.env.context.get(CTX_GLOBAL_SYNC):
             self._margin_reapply_global_discount_if_needed(vals)
         self._margin_after_write(vals, TRIGGER_FIELDS, product_changed)
+        if (
+            ("margin_tax_percent" in vals or "margin_tax_amount_usd" in vals)
+            and "tax_ids" not in vals
+            and not self.env.context.get(CTX_GLOBAL_SYNC)
+        ):
+            for line in self.filtered(lambda l: l.product_id and not l.display_type):
+                taxes = line._get_margin_purchase_taxes_for_percent()
+                if taxes != line.tax_ids:
+                    line.with_context(**{CTX_LINE_SYNC: True}).write(
+                        {"tax_ids": [Command.set(taxes.ids)]}
+                    )
         return res

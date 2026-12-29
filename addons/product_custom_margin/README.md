@@ -9,7 +9,7 @@ editables y con recálculo automático.
 | Elemento | Valor |
 |---|---|
 | Nombre técnico | `product_custom_margin` |
-| Versión | `19.0.6.0.1` |
+| Versión | `19.0.9.0.1` |
 | Licencia | LGPL-3 |
 | Dependencias | `product`, `purchase`, `purchase_stock` |
 | Dependencias opcionales | `currency_rate_bcv`, `pos_bcv_multi_currency`, `pos_ve_fiscal` (no son necesarias para instalar) |
@@ -93,6 +93,16 @@ editables, en este orden:
 | **IVA (USD)** | Mantiene precio de venta y ganancia; recalcula % de IVA y precio final |
 | **Precio final** | Mantiene el % de IVA; recalcula precio de venta = Precio final / (1 + IVA % / 100), monto de IVA y **% de ganancia** |
 
+* El **Costo unitario (USD)** escrito en la línea sincroniza el precio unitario
+  de Odoo (`price_unit`) y recalcula Subtotal, IVA y Total general de la OC y
+  su factura, aunque el producto se haya creado sin costo o el precio esté en
+  cero (desde `19.0.7.0.0`).
+* El **IVA (%)** y el **IVA (USD)** escritos en la línea sincronizan los
+  impuestos de compra (`tax_ids`): IVA 0 deja la línea sin impuesto de compra y
+  una tasa mayor usa el impuesto de compra porcentual de la compañía con esa
+  tasa. Aplica a órdenes de compra y facturas directas de proveedor (desde
+  `19.0.7.0.0`).
+
 Regla de descuento en compras (Venezuela): el **% de descuento** solo reduce el
 **Costo unitario**; no reduce ni recalcula el **Precio de venta**. Ejemplo con
 costo 5,00 USD, precio de venta 7,14 USD, IVA 16 % y ganancia 30 %: al aplicar
@@ -115,41 +125,55 @@ calcula con la ganancia indicada.
 * Validaciones: % de ganancia menor a 100 %, tasas no negativas, IVA no negativo
   y costo/precios/IVA no negativos.
 
-### Descuento global de compra
+### Descuentos globales de compra
 
-* Disponible en la **orden de compra** (borrador/enviada) y en la **factura de
-  proveedor** (borrador). No aplica a notas de crédito ni a facturas de cliente.
-* En el lado izquierdo del pie de totales (enfrente del monto total) se captura
-  **Tipo de descuento global** (Porcentaje o Monto fijo) y **Descuento global**,
-  con botones **Aplicar descuento global** y **Quitar descuento**. El monto fijo
-  se expresa en la moneda del documento y **antes de IVA**.
+* Disponibles en la **orden de compra** (borrador/enviada) y en la **factura de
+  proveedor** (borrador). No aplican a notas de crédito ni a facturas de
+  cliente.
+* En el lado izquierdo del pie de totales (enfrente del monto total) se muestran
+  dos bloques independientes: **Descuento global 1** y **Descuento global 2 de
+  compra**. Cada uno admite **Porcentaje** o **Monto fijo** y tiene sus botones
+  propios **Aplicar descuento global** / **Quitar descuento** (y
+  **Aplicar descuento global 2** / **Quitar descuento 2**). El monto fijo se
+  expresa en la moneda del documento y **antes de IVA**.
+* Los descuentos sucesivos son **multiplicativos**: `40 % + 4 % = 42,4 %`, no
+  `44 %`. Se puede aplicar o quitar cualquiera de los dos sin borrar el otro.
+  En monto fijo el global 1 se reparte sobre la base posterior al descuento de
+  línea y el global 2 sobre la base restante después del global 1.
 * Al aplicar se materializa en el campo `discount` de cada línea de producto:
   * Se combina de forma **multiplicativa** con el descuento de línea:
-    `efectivo = 100 × (1 − (1 − d_línea/100) × (1 − g/100))`.
+    `efectivo = 100 × (1 − (1 − d_línea/100) × (1 − g1/100) × (1 − g2/100))`.
     Ejemplo: 10 % de línea + 10 % global = **19 %** (no 20 %).
-  * Se guarda el descuento original de la línea, por lo que reaplicar el mismo
-    global es idempotente, cambiar el global recalcula desde el descuento
-    original y **Quitar descuento** restaura exactamente el descuento de línea.
-  * Baja la base, el IVA de compra y el total; reduce el **Costo unitario**,
-    conserva el **Precio de venta** y recalcula el **% de ganancia**.
+  * Se guarda el descuento original de la línea y, aparte, los porcentajes
+    aplicados de cada global, por lo que reaplicar el mismo global es
+    idempotente y **Quitar descuento** restaura exactamente el descuento de
+    línea original.
+  * Se conservan aparte el **Costo unitario** y el **Precio de venta** escritos
+    en el formulario: el costo baja con el factor global, el precio de venta no
+    se modifica y, al quitar ambos globales, se restauran exactamente los
+    valores originales (no un resultado de fórmula). El **% de ganancia** se
+    recalcula automáticamente.
   * En monto fijo se reparte proporcional al neto de cada línea con un residuo de
     redondeo determinista en la última línea; puede existir una diferencia de
     céntimos por la precisión de 2 decimales de `discount`.
 * Si hay un descuento escrito sin aplicar (o pendiente tras cambiar líneas), se
   muestra **Descuento global pendiente** y se bloquea la confirmación/validación
-  hasta pulsar Aplicar o Quitar.
-* La factura creada desde una orden hereda el descuento global ya aplicado en las
-  líneas y la cabecera sin volver a aplicarlo. En la factura puede cambiarse o
-  quitarse mientras esté en borrador.
+  hasta pulsar Aplicar o Quitar. Con cualquiera de los dos globales pendiente se
+  bloquea la confirmación de la OC y la validación de la factura.
+* La factura creada desde una orden hereda los descuentos globales ya aplicados
+  en las líneas y la cabecera (ambos, con sus bases originales) sin volver a
+  aplicarlos. En la factura pueden cambiarse o quitarse mientras esté en
+  borrador.
 * Parámetro opcional `product_custom_margin.max_global_discount_percent`: limita
   el porcentaje global efectivo para usuarios que no sean gerentes de compras ni
-  de contabilidad. Vacío o `0` significa sin límite.
+  de contabilidad. Vacío o `0` significa sin límite. Aplica a ambos globales.
 * Validaciones: porcentaje global de 0 a menos de 100 %, monto fijo mayor a cero
   y menor a la base neta de las líneas, valores no negativos.
-* El PDF de la orden de compra y de la factura de proveedor muestra la fila
-  **Descuento global** con su monto antes de la base imponible cuando aplica.
+* El PDF de la orden de compra y de la factura de proveedor muestra las filas
+  **Descuento global** y **Descuento global 2** con su monto antes de la base
+  imponible cuando aplica.
 * Al confirmar la orden, Odoo guarda en `product.supplierinfo` el descuento
-  **original** de la línea, no el combinado con el global.
+  **original** de la línea, no el combinado con los globales.
 
 ## 3. Ocultar o mostrar columnas (filtrado de campos)
 
@@ -202,12 +226,16 @@ en cada línea de producto.
   revisar el producto desde una cotización u orden en borrador antes de
   confirmarla, o reaplicar tras cambiar tasas. Al confirmar la orden el botón no
   es obligatorio porque la aplicación es automática.
+* Las plantillas PDF de **Solicitud de cotización** y **Orden de compra** omiten
+  el bloque de dirección de envío cuando el almacén comparte contacto o
+  dirección con la compañía, para no repetir el encabezado (`19.0.9.0.1`).
 
 ### Factura de proveedor
 
 * La factura creada desde una orden de compra hereda las tasas de la cabecera,
-  el descuento global aplicado y el costo, % de ganancia, IVA % y descuento de
-  cada línea de compra sin aplicar dos veces el global.
+  los descuentos globales aplicados (ambos, con sus bases originales) y el
+  costo, % de ganancia, IVA % y descuento de cada línea de compra sin aplicar
+  dos veces los globales.
 * Botón **Aplicar costo y precio** en facturas en borrador: aplica sin validar.
 * Al validar la factura (`Confirm` / `action_post`) se aplica automáticamente.
 * **Reversión controlada:** al pasar una factura validada a borrador, cancelarla,
@@ -254,7 +282,7 @@ afectados.
 * **Historial de aplicación (`product.custom.margin.log`)**: guarda por factura
   y producto el estado anterior y aplicado (costo, precio de venta, ganancia e
   impuestos de la compañía), además del usuario que aplicó/revirtió, tipo y valor
-  del descuento global, monto descontado, tasas Binance/BCV y motivo. Lo usa la
+  de ambos descuentos globales, monto descontado, tasas Binance/BCV y motivo. Lo usa la
   reversión controlada; los usuarios contables pueden consultarlo y los
   administradores contables tienen CRUD, con regla por compañía.
 
@@ -443,21 +471,24 @@ margen de producto.
   conserva las tasas de la primera orden agrupada; revise las tasas antes de
   validar o genere una factura por orden. Cada línea conserva su descuento
   efectivo combinado.
-* El descuento global solo se aplica o quita en orden en borrador/enviada o
-  factura de proveedor en borrador; al confirmar/validar queda bloqueado. No
-  aplica a notas de crédito (`in_refund`) ni a facturas de cliente.
+* Los descuentos globales (1 y 2) solo se aplican o quitan en orden en
+  borrador/enviada o factura de proveedor en borrador; al confirmar/validar se
+  bloquean. No aplican a notas de crédito (`in_refund`) ni a facturas de cliente.
 * En monto fijo se reparte por base neta de cada línea y se convierte a porcentaje
   por línea; por la precisión de 2 decimales de `discount` puede haber diferencias
-  de céntimos respecto al monto fijo. El porcentaje debe ser menor a 100 % y el
-  monto fijo menor a la base neta; no se permite dejar el documento en cero.
-* El descuento global se materializa en el `discount` de las líneas, por lo que
-  los totales, impuestos, listas, portal, PDF, análisis de compras y valoración de
-  inventario de Odoo lo reflejan automáticamente. El PDF añade una fila
-  informativa **Descuento global**.
-* Mientras el global esté aplicado, el campo `% desc. línea` muestra el descuento
-  combinado y una edición manual de ese campo se toma como nuevo descuento
-  original y se vuelve a combinar con el global. Para editar libremente el
-  descuento de línea, pulse primero **Quitar descuento**.
+  de céntimos respecto al monto fijo. Los descuentos se reparten
+  secuencialmente (global 1 y luego global 2 sobre la base restante). El
+  porcentaje debe ser menor a 100 % y el monto fijo menor a la base neta; no se
+  permite dejar el documento en cero.
+* Los descuentos globales se materializan en el `discount` de las líneas, por lo
+  que los totales, impuestos, listas, portal, PDF, análisis de compras y
+  valoración de inventario de Odoo lo reflejan automáticamente. El PDF añade las
+  filas informativas **Descuento global** y **Descuento global 2**.
+* Mientras algún global esté aplicado, el campo `% desc. línea` muestra el
+  descuento combinado y una edición manual de ese campo se toma como nuevo
+  descuento original y se vuelve a combinar con los globales. Para editar
+  libremente el descuento de línea, pulse primero **Quitar descuento** y
+  **Quitar descuento 2**.
 * `standard_price` es por compañía, pero `list_price` es un campo de la
   plantilla del producto y puede ser compartido entre compañías si el producto
   tiene `company_id = False`.

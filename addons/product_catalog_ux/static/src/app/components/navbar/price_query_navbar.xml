@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<templates id="template" xml:space="preserve">
+
+    <t t-name="product_catalog_ux.Navbar" t-inherit="point_of_sale.Navbar" t-inherit-mode="extension">
+        <!-- Boton "Consulta de precio" entre las pestañas de pedido y el buscador. -->
+        <xpath expr="//Input" position="before">
+            <button
+                t-if="pos.showSearchButton()"
+                class="btn btn-light btn-lg lh-lg o_price_query_btn flex-shrink-0 text-nowrap"
+                title.translate="Consulta de precio"
+                t-on-click="openPriceQuery"
+            >
+                <i class="fa fa-fw fa-tag" aria-hidden="true"/>
+                <span t-if="!ui.isSmall" class="ms-1">Consulta de precio</span>
+            </button>
+        </xpath>
+    </t>
+
+</templates>

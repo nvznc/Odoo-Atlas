@@ -3067,3 +3067,735 @@ plantilla OWL del recibo POS compile correctamente al reimprimir un ticket.
 1. Renderer OWL propio para el cuerpo completo del ticket no fiscal.
 2. WIP, tareas/proyecto o partes de horas.
 3. Variantes legales por localización con pruebas de regresión específicas.
+
+---
+
+## 38. Sincronización de costo unitario e IVA de compra con totales de OC y factura (2026-12-23)
+
+Corrección solicitada: al escribir el **Costo unitario (USD)** en una línea de
+orden de compra de un producto creado sin costo (o con precio en cero), el
+precio de compra (`price_unit`), el Subtotal, el IVA y el Total general no
+cambiaban. Además, escribir **IVA (%)** o **IVA (USD)** en la línea no
+modificaba los impuestos de compra (`tax_ids`) ni, por tanto, el IVA y el Total
+general de la OC, de la factura derivada ni de la factura directa de proveedor.
+
+### 38.1 Cambios realizados (versión `19.0.7.0.0`)
+
+- `models/purchase_order_line.py`:
+  - Nuevo `_margin_price_unit_from_cost`: convierte el costo neto en USD al
+    precio unitario bruto de compra (`price_unit`), respetando moneda de la
+    orden, unidad de medida, impuestos de compra incluidos en el precio y el
+    `% de descuento` de la línea.
+  - En el onchange de costo, en `create` (cuando `price_unit` viene vacío o en
+    cero) y en `write` (cuando se escribe `margin_unit_cost_usd` sin
+    `price_unit`), se sincronizan `price_unit` y `technical_price_unit`. Odoo
+    recalcula así Subtotal, IVA y Total general de la OC y la factura derivada.
+  - Onchange, `create` y `write` de `margin_tax_percent` o
+    `margin_tax_amount_usd` sincronizan `tax_ids` de compra. En `write` no se
+    toca si el llamador envía `tax_ids`; en `create` se respeta un `tax_ids`
+    vacío explícito (por ejemplo, al limpiar Impuestos en el formulario) y se
+    sincroniza cuando Odoo inyecta los impuestos por defecto de la orden.
+- `models/account_move_line.py`: la misma sincronización de IVA (%) / IVA (USD)
+  hacia `tax_ids` en facturas directas de proveedor, por formulario y ORM, solo
+  en líneas de producto de facturas `in_invoice`.
+- `models/margin_mixin.py`: helpers `_get_margin_purchase_taxes_for_percent`,
+  `_margin_sync_purchase_taxes_from_tax_percent` y
+  `_margin_create_should_sync_purchase_taxes`. Regla aplicada: IVA 0 deja la
+  línea sin impuesto de compra; una tasa mayor busca el impuesto de compra
+  porcentual de la compañía con la misma tasa (prefiere el actual o el del
+  producto y conserva el actual si no existe). No se modifican las fórmulas de
+  ganancia, precio de venta, precio final ni el descuento global.
+- `__manifest__.py`: versión `19.0.7.0.0` y descripción actualizada.
+- `tests/test_purchase_margin.py`: pruebas nuevas de costo hacia `price_unit` y
+  totales en formulario y ORM (con descuento de línea e IVA de compra
+  incluido), IVA 0 en OC por formulario y ORM, factura derivada de la OC,
+  factura directa de proveedor, totales mixtos de la factura desde la OC y
+  respeto al limpiar manualmente Impuestos en el formulario.
+
+### 38.2 Pruebas realizadas
+
+- Base de prueba `motorboxes_sim_disbattery` (no se tocó la producción
+  `motorboxes`): upgrade a `19.0.7.0.0` y `--test-tags /product_custom_margin`:
+  **82 pruebas, 0 fallos, 0 errores**.
+- Prueba funcional del producto 34 en `motorboxes_sim_disbattery` con IVA 0 por
+  formulario y ORM:
+  - OC borrador/confirmada, factura derivada y factura directa:
+    `Subtotal 19,46 / IVA 0,00 / Total 19,46`.
+  - Volver a IVA 16 restaura `19,46 / 3,11 / 22,57`.
+  - Limpiar Impuestos en el formulario sigue dejando `19,46 / 0,00 / 19,46`.
+- Caso mixto OC -> factura (tres líneas, una con IVA 0): factura en borrador y
+  publicada con `Subtotal 64,06 / IVA 4,94 (base 30,88) / Total 69,00`.
+- Compilación Python (`py_compile`) de los archivos modificados: OK.
+
+### 38.3 Archivos modificados
+
+- `models/margin_mixin.py`, `models/purchase_order_line.py`,
+  `models/account_move_line.py`.
+- `tests/test_purchase_margin.py`.
+- `__manifest__.py`: versión `19.0.7.0.0`.
+- `README.md` y `CAMBIOS.md`.
+
+### 38.4 Notas y pendientes
+
+- La sincronización costo -> `price_unit` en **factura directa** no se incluyó
+  en este cambio; solo se sincroniza el IVA de compra en facturas directas.
+  Queda pendiente si se requiere.
+- Al confirmar la OC o validar la factura con IVA 0, el producto actualiza su
+  impuesto de venta a 0 % por el comportamiento existente del addon (el IVA (%)
+  de la línea también es el IVA de venta del producto). Si se necesita IVA 0
+  solo para la compra manteniendo la venta, habría que separar los campos.
+- El despliegue en producción `motorboxes` se realizó el 2026-12-24 con
+  autorización del usuario; el detalle y la corrección de `P00052` están en la
+  sección 39.
+
+---
+
+## 39. Despliegue en producción de 19.0.7.0.0 y corrección de OC P00052 (2026-12-24)
+
+### 39.1 Diagnóstico de P00052
+
+- La OC `P00052` (id 52, proveedor `DISTRIBUIDORA PRASAN, C.A.`) tenía la línea
+  de producto `FLETE` (id 342, producto 400) con `margin_unit_cost_usd = 3,81`,
+  `margin_sale_price_usd = 4,42` y `margin_tax_percent = 0`, pero
+  `price_unit = 0,00` y `tax_ids` con el impuesto de compra `16%` heredado de la
+  versión anterior.
+- El descuento de línea del 4 % de los filtros sí estaba aplicado:
+  `4 × 10,11 × 0,96 + 2 × 48,95 × 0,96 = 132,8064 → 132,81`. Faltaba incluir el
+  costo de FLETE (`3,81`) en el Subtotal y alinear su impuesto de compra con el
+  IVA 0 %.
+- Totales antes de la corrección: `132,81 / 21,25 / 154,06`.
+- Totales esperados y finales: `136,62 / 21,25 / 157,87`.
+
+### 39.2 Acciones realizadas
+
+- Respaldo de producción con `pg_dump -Fc`:
+  `C:\odoo\backups\motorboxes_pre_19.0.7.0.0_20261224_162855.dump`.
+- Servicio `odoo-server-19.0` detenido; upgrade de `product_custom_margin` de
+  `19.0.6.0.1` a `19.0.7.0.0` sobre la base `motorboxes`; servicio reiniciado.
+- OC `P00052`: se ejecutó `button_draft()` (pasó de `cancel` a `draft`) y se
+  escribió en la línea 342 `margin_unit_cost_usd = 3.81` y
+  `margin_tax_percent = 0.0`, con lo que se sincronizó `price_unit = 3,81` y se
+  limpiaron los impuestos de compra de la línea.
+- La orden quedó en estado **borrador**, sin confirmar, para revisión y
+  confirmación del usuario.
+
+### 39.3 Verificación
+
+- `ir_module_module`: `product_custom_margin` en `19.0.7.0.0`, estado
+  `installed`.
+- `P00052` en borrador: `amount_untaxed = 136,62`, `amount_tax = 21,25`,
+  `amount_total = 157,87`.
+- Línea 342: `price_unit = 3,81`, `price_subtotal = 3,81`, `price_tax = 0` y
+  sin impuestos de compra asociados; las líneas 339 y 340 conservan su
+  descuento del 4 % e impuesto de compra del 16 %.
+- Servicio `odoo-server-19.0` en ejecución, puerto 8069 escuchando y
+  `/web/login` respondió HTTP 200; sin errores en el log del upgrade.
+- Logs del despliegue:
+  `C:\odoo\backups\deploy_19.0.7.0.0_20261224.log`,
+  `C:\odoo\backups\upgrade_product_custom_margin_20261224.log` y
+  `C:\odoo\backups\fix_p00052_manual2_20261224.log`.
+
+---
+
+## 40. Verificación de la OC P00054 contra la factura física (2026-12-24)
+
+Revisión solicitada: comprobar si `P00054` tenía un error real respecto a la
+factura física del proveedor `DISTRIBUIDORA PRASAN, C.A.` y, si el origen estaba
+en el addon, corregirlo en el addon y no solo en esa orden.
+
+### 40.1 Resultado
+
+- **No se encontró discrepancia real en `P00054`**: los importes de las nueve
+  líneas y los totales del pie coinciden con la factura física escaneada
+  (`Documento escaneado 26.pdf`, tasa BCV impresa `932,0864`).
+- Factura física:
+  - Base imponible: `US$ 218,46`
+  - IVA 16 %: `US$ 33,94`
+  - Total: `US$ 252,40`
+  - Exento (FLETE): `US$ 6,36`, sin IVA.
+- `P00054` en producción (`motorboxes`, estado borrador):
+  - `amount_untaxed = 218,46`, `amount_tax = 33,94`,
+    `amount_total = 252,40`.
+  - Las nueve líneas tienen los mismos subtotales redondeados que la factura:
+    `29,20 / 64,51 / 30,14 / 24,19 / 24,27 / 16,13 / 11,02 / 12,63 / 6,36`.
+  - Ocho líneas de filtros con descuento del `4 %` e IVA de compra del `16 %`;
+    línea `FLETE` (`id 353`, producto 400) con `price_unit = 6,36`,
+    `discount = 0`, sin impuestos de compra y `margin_tax_percent = 0`.
+- La diferencia de `0,03` entre la suma de los importes redondeados de las líneas
+  (`218,45 / 33,92 / 252,37`) y el pie (`218,46 / 33,94 / 252,40`) **no es un
+  error del addon**: la compañía usa
+  `tax_calculation_rounding_method = round_globally`. Odoo calcula la base y el
+  IVA sobre el importe agregado sin redondear
+  (`212,099712 + 6,36 = 218,459712 → 218,46`;
+  `212,099712 × 16 % = 33,93595392 → 33,94`). La propia factura física presenta
+  esa misma diferencia entre sus importes de línea y su pie. Cambiar el método
+  de redondeo de la compañía haría que Odoo dejara de coincidir con la factura,
+  por lo que no se modificó.
+- Los `price_unit` de `P00054` (`3,3799`, `6,7199`, `6,2799`, `6,2999`, etc.)
+  corresponden al precio unitario en bolívares de la factura dividido entre la
+  tasa BCV impresa `932,0864` y truncado a 4 decimales; no alteran los subtotales
+  ni los totales en centavos y no provienen de una conversión del addon (el
+  addon no realiza conversión de precios de compra desde bolívares).
+
+### 40.2 Comprobación en base de prueba
+
+- En `motorboxes_sim_disbattery` (sin tocar producción) se reprodujo `P00054`
+  creando por formulario una OC con las mismas nueve líneas, cantidades,
+  `price_unit`, descuentos, IVA 16 % en filtros y FLETE sin IVA.
+- Resultado con `round_globally`: `218,46 / 33,94 / 252,40`; los subtotales por
+  línea y el costo neto por línea coinciden con `P00054`. La prueba se ejecutó
+  en una transacción revertida (`rollback`), sin dejar registros.
+- No se modificó código, vistas, pruebas ni versión del addon
+  (`product_custom_margin` permanece en `19.0.7.0.0`); tampoco se modificó
+  `P00054` ni ningún dato de producción `motorboxes` durante esta revisión.
+
+---
+
+## 41. Segundo descuento global en producción (`19.0.8.0.0`, 2026-12-25)
+
+Se implementó y desplegó en producción `motorboxes` el segundo descuento
+global de compra, debajo del descuento global existente, para órdenes de compra
+y facturas de proveedor. Los descuentos sucesivos son multiplicativos:
+`40 % + 4 % = 1 - (1 - 0,40) * (1 - 0,04) = 42,4 %`, no `44 %`.
+
+### 41.1 Implementación
+
+- Cabecera (`models/margin_mixin.py`): nuevos campos
+  `margin_global_discount2_type`, `margin_global_discount2_value`,
+  `margin_global_discount2_amount`, `margin_global_discount2_applied_type`,
+  `margin_global_discount2_applied_value`, `margin_global_discount2_is_pending`
+  y `margin_global_discount2_reason`. Admiten porcentaje o monto fijo.
+- Líneas (`models/margin_mixin.py`): nuevo campo
+  `margin_global_discount2_applied_percent`. Se conserva
+  `margin_global_discount_original` y se guardan por separado los porcentajes
+  aplicados de ambos globales. El descuento materializado es
+  `original × (1 − global1) × (1 − global2)`.
+- Aplicar o quitar un global recalcula el descuento desde el original de la
+  línea sin borrar el otro. El monto fijo se reparte secuencialmente: global 1
+  sobre la base posterior al descuento de línea y global 2 sobre la base
+  restante después del global 1. Si se aplica o quita el global 1 y el global 2
+  está aplicado como monto fijo, el importe del global 2 se redistribuye sobre
+  la nueva base restante; si el monto fijo del global 2 supera la base restante
+  se rechaza la operación sin cambios.
+- La confirmación de la OC y la validación de la factura se bloquean si
+  cualquiera de los dos globales está pendiente. El parámetro opcional
+  `product_custom_margin.max_global_discount_percent` también aplica al global 2.
+- Herencia OC → factura (`models/purchase_order.py`,
+  `models/purchase_order_line.py`): se copian ambos globales (cabecera y
+  porcentajes aplicados en línea) sin aplicarlos dos veces.
+  `product.supplierinfo` conserva el descuento original de línea si cualquiera
+  de los dos globales está aplicado.
+- Auditoría (`models/product_custom_margin_log.py`,
+  `models/account_move.py`): el historial registra también
+  `global_discount2_type`, `global_discount2_value`, `global_discount2_amount` y
+  `global_discount2_reason`. La reversión de factura al borrador/cancelar sigue
+  restaurando el producto y el log conserva ambos descuentos.
+- Interfaz y PDF: bloque **Descuento global 2 de compra** debajo del global 1 en
+  `views/purchase_views.xml` y `views/account_move_views.xml`, con botones
+  `action_apply_global_discount2` y `action_remove_global_discount2`; fila
+  **Descuento global 2** en `views/report_templates.xml` para OC y factura.
+- `__manifest__.py`: versión `19.0.8.0.0`. No requirió migración de datos: los
+  campos nuevos quedan en cero/False en los registros existentes y el descuento
+  global 1 conserva su comportamiento.
+
+### 41.2 Pruebas en base de prueba
+
+- En `motorboxes_sim_disbattery` se ejecutó la suite completa con
+  `-u product_custom_margin --test-enable --test-tags /product_custom_margin`:
+  **90 pruebas, 0 fallos, 0 errores** (incluye 7 pruebas nuevas del global 2 en
+  `tests/test_purchase_margin.py`):
+  - `40 % + 4 % = 42,4 %` en OC, idempotencia y quitar cada global conservando
+    el otro.
+  - Línea 10 % + global 40 % + global 4 % = 48,16 %, pendiente bloquea
+    confirmación y `supplierinfo` guarda 10 %.
+  - Reescritura del descuento de línea recombina ambos globales.
+  - Monto fijo secuencial en dos líneas, redistribución al quitar/reponer el
+    global 1 y rechazo cuando el monto fijo del global 2 supera la base.
+  - Validaciones, pendientes, estados no editables y límite para no gerentes.
+  - Factura directa con IVA de compra: base e IVA bajan, validación bloqueada
+    por pendientes, log con ambos descuentos y reversión al borrador.
+  - Herencia OC → factura sin doble aplicación y cambio/quitado en factura.
+  - Campos/botones en vistas y filas en plantillas PDF de OC y factura.
+
+### 41.3 Respaldo y despliegue en producción
+
+- Respaldo previo de producción:
+  `C:\odoo\backups\motorboxes_pre_19.0.8.0.0_20261225_142113.dump`
+  (`pg_dump -Fc`, 7.347.973 bytes, verificado con `pg_restore -l`).
+- Se detuvo `odoo-server-19.0`, se actualizó `product_custom_margin` en
+  `motorboxes` y se reinició el servicio.
+- Logs: `C:\odoo\backups\deploy_19.0.8.0.0_20261225.log`,
+  `C:\odoo\backups\upgrade_product_custom_margin_19.0.8.0.0_20261225.log`,
+  `C:\odoo\backups\verify_global2_prod_20261225.log` y
+  `C:\odoo\backups\deploy_19.0.8.0.0_status.txt` (`SUCCESS`).
+
+### 41.4 Verificación en producción
+
+- `ir_module_module`: `product_custom_margin` en `installed`, versión
+  `19.0.8.0.0`.
+- Servicio `odoo-server-19.0` en ejecución, puerto `8069` escuchando y
+  `http://localhost:8069/web/login` respondió HTTP 200.
+- Verificación funcional en `motorboxes` dentro de una transacción revertida
+  (`rollback`): OC temporal con precio 100, global 1 `40 %` y global 2 `4 %` →
+  descuento de línea `42,4 %` (no `44 %`), costo/subtotal/total `57,6`, ambos
+  pendientes en `False`; al quitar el global 1 quedó `4 %`; al quitar el global
+  2 quedó `0 %` y costo `100`. La transacción se revirtió y se comprobó que no
+  quedaron OC, producto ni logs de la prueba.
+- `P00054` conserva sus importes `218,46 / 33,94 / 252,40`.
+- Reversibilidad: cada descuento global se puede quitar por separado desde la
+  OC o factura en borrador; para revertir el despliegue completo se cuenta con
+  el respaldo previo de base de datos y los logs del despliegue.
+
+---
+
+## 42. Restauración exacta de costo y precio escritos y prueba de P00059 (`19.0.9.0.0`, 2026-12-25)
+
+### 42.1 Diagnóstico
+
+- La prueba de `P00059` en la copia `motorboxes_p00059_test` confirmó que
+  `40 % + 4 %` deja el total en **232,51** (coincide con el valor esperado) y que
+  al quitar ambos descuentos las 38 líneas vuelven a `403,67` sin diferencias.
+- Sin embargo, una prueba adicional con factura directa detectó un hueco: con
+  `price_unit = 100`, costo editado `80` y precio de venta `150`, al aplicar
+  `40 + 4` el costo pasaba a `57,6` (`100 × 0,576`, no `80 × 0,576 = 46,08`) y
+  al quitar ambos volvía a `100`, no a `80`. La causa era que la aplicación y
+  la restauración recalculaban desde `price_unit` / fórmulas en vez de conservar
+  el costo y el precio de venta escritos en la línea. En `P00059` no se notaba
+  porque en esa OC el costo escrito coincide con `price_unit`.
+- También se observó que un precio de venta con más de dos decimales
+  (`150,125`) se redondea a `150,13` al escribirlo, por la precisión de moneda
+  existente en el cálculo de la línea; al aplicar/quitar globales ya no se
+  agrega ningún redondeo adicional.
+
+### 42.2 Corrección (versión `19.0.9.0.0`)
+
+- Se agregaron campos de línea (en `purchase.order.line` y `account.move.line`
+  vía `models/margin_mixin.py`):
+  `margin_global_discount_base_cost_usd`,
+  `margin_global_discount_base_sale_price_usd` y
+  `margin_global_discount_base_saved`.
+- Al aplicar cualquiera de los dos descuentos globales, la línea guarda el
+  costo y el precio de venta escritos antes de los descuentos y calcula el
+  costo aplicando solo el factor global (`(1 − g1) × (1 − g2)`). El precio de
+  venta no se modifica al aplicar los descuentos. Al quitar el último global se
+  restauran exactamente los valores guardados y se limpia la marca
+  `margin_global_discount_base_saved`; si queda el otro global, se recalcula
+  desde esa misma base conservando el descuento restante.
+- Si el usuario edita costo o precio de venta mientras hay globales aplicados,
+  `_margin_refresh_global_discount_base` actualiza la base guardada para que al
+  quitar los globales se restaure lo último escrito.
+- La factura heredada de OC copia también la base original en
+  `purchase_order_line._prepare_account_move_line`, de modo que quitar
+  descuentos en la factura restaura el costo/precio escritos en la OC.
+- Se agregaron dos pruebas de regresión en `tests/test_purchase_margin.py`:
+  factura directa con costo escrito distinto del `price_unit` (80 vs 100) y OC
+  con factura heredada, verificando aplicación, quitado en ambos órdenes y
+  restauración exacta del costo, precio de venta y % de ganancia.
+
+### 42.3 Pruebas en base de prueba
+
+- `motorboxes_sim_disbattery`, suite completa con
+  `-u product_custom_margin --test-enable --test-tags /product_custom_margin`:
+  **92 pruebas, 0 fallos, 0 errores**.
+- `motorboxes_p00059_test` actualizada y probada con `rollback`:
+  - `P00059` original: `403,67 / 0,00 / 403,67`.
+  - Global 1 `40 %`: `242,20`.
+  - Global 1 `40 %` + global 2 `4 %`: **`232,51`** exacto en cabecera.
+  - Quitar global 2 deja `40 %` (`242,20`); quitar global 1 deja `0 %` y
+    restaura `403,67` con **0 diferencias** en costo, precio de venta, ganancia,
+    subtotal, descuento y `price_unit` en las 38 líneas.
+  - Reaplicar y quitar en orden inverso (quitar 1 deja `4 % = 387,52`; luego
+    quitar 2 restaura `403,67`) y aplicar en orden inverso (`4 %` y luego
+    `40 %` → `232,51`) también restauran exactamente.
+  - El caso de factura directa con costo escrito `80` y `price_unit = 100`
+    ahora aplica `46,08` con `40 + 4` y al quitar ambos vuelve a `80` (no a
+    `100`).
+- Nota de redondeo: la cabecera de `P00059` con `40 + 4` queda en `232,51`
+  (cálculo global de impuestos con `round_globally`), mientras la suma de
+  `price_subtotal` redondeados por línea es `232,47`. Es el comportamiento
+  estándar de Odoo con `round_globally`; `P00054` en producción muestra el mismo
+  fenómeno (`218,46` en cabecera frente a `218,45` en la suma de subtotales de
+  líneas). `_amount_all` recalcula `232,51` de forma estable.
+- En la copia `motorboxes_p00059_test` se dejó `P00059` en borrador con
+  `40 + 4` aplicado y total `232,51` como evidencia; la base de producción
+  `motorboxes` no fue modificada por esta prueba.
+
+### 42.4 Respaldo y despliegue en producción
+
+- Respaldo previo de producción:
+  `C:\odoo\backups\motorboxes_pre_19.0.9.0.0_20261225_144304.dump`
+  (`pg_dump -Fc`, 7.356.896 bytes, verificado con `pg_restore -l`).
+- Se detuvo `odoo-server-19.0`, se actualizó `product_custom_margin` en
+  `motorboxes` a `19.0.9.0.0` y se reinició el servicio.
+- Logs: `C:\odoo\backups\deploy_19.0.9.0.0_20261225.log`,
+  `C:\odoo\backups\upgrade_product_custom_margin_19.0.9.0.0_20261225.log`,
+  `C:\odoo\backups\verify_p00059_prod_20261225.log` y
+  `C:\odoo\backups\deploy_19.0.9.0.0_status.txt` (`SUCCESS`).
+
+### 42.5 Verificación en producción
+
+- `ir_module_module`: `product_custom_margin` en `installed`, versión
+  `19.0.9.0.0`; los tres campos nuevos existen en `purchase.order.line` y
+  `account.move.line`.
+- Servicio `odoo-server-19.0` en ejecución, puerto `8069` escuchando y
+  `http://localhost:8069/web/login` respondió HTTP 200.
+- Verificación funcional en `motorboxes` dentro de una transacción revertida
+  (`rollback`): `P00059` con `40 %` → `242,20`, con `40 + 4 %` → **`232,51`**;
+  al quitar ambos vuelve a `403,67` con **0 diferencias** en las 38 líneas
+  (costo, precio de venta, ganancia, subtotal, descuento y `price_unit`); el
+  camino inverso también restaura exactamente. La transacción se revirtió y se
+  comprobó que `P00059` sigue en borrador con `403,67 / 0,00 / 403,67` y sin
+  líneas con descuento ni base guardada.
+- `P00054` conserva sus importes `218,46 / 33,94 / 252,40`, sin globales
+  aplicados ni bases guardadas.
+- Reversibilidad: cada descuento global se puede quitar por separado desde la
+  OC o factura en borrador; para revertir el despliegue completo se cuenta con
+  el respaldo previo de base de datos y los logs del despliegue.
+
+### 42.6 Archivos modificados
+
+- `models/margin_mixin.py`
+- `models/purchase_order_line.py`
+- `tests/test_purchase_margin.py`
+- `__manifest__.py` (versión `19.0.9.0.0`)
+- `CAMBIOS.md`
+- `README.md`
+
+## 43. Evitar encabezado repetido en Solicitud de cotización y Orden de compra (2026-12-25)
+
+### 43.1 Causa
+
+- `purchase_stock` hereda `purchase.report_purchasequotation_document` y
+  `purchase.report_purchaseorder_document` y, cuando la orden no tiene
+  `dest_address_id`, define `information_block` con la dirección del almacén
+  (`picking_type_id.warehouse_id.name` y `warehouse_id.partner_id`).
+- En `motorboxes` el almacén `WH` tenía el nombre por defecto `My Company` y su
+  `partner_id` era el mismo de la compañía (`MOTORBOXES, C.A.`), por lo que el
+  bloque "Dirección de envío" repetía nombre, dirección y teléfono ya impresos
+  en el encabezado de `web.external_layout_standard`.
+
+### 43.2 Solución
+
+- Se agregaron las vistas heredadas
+  `report_purchasequotation_document_hide_duplicate_shipping` (sobre
+  `purchase_stock.report_purchasequotation_document`) y
+  `report_purchaseorder_document_hide_duplicate_shipping` (sobre
+  `purchase_stock.report_purchaseorder_document`) en
+  `views/report_templates.xml`.
+- El `t-set="information_block"` del bloque de respaldo de `purchase_stock` solo
+  se ejecuta si el contacto del almacén es distinto al de la compañía y su
+  dirección también es distinta. Si comparten contacto o dirección, el bloque
+  no se imprime y el documento conserva únicamente el encabezado del layout.
+- La dirección de entrega explícita (`dest_address_id`) no se modifica.
+
+### 43.3 Despliegue y verificación
+
+- Versión `19.0.9.0.1`; respaldo previo:
+  `C:\odoo\backups\motorboxes_pre_19.0.9.0.1_20261225_145859.dump`.
+- Actualización de `product_custom_margin` en `motorboxes` sin errores; el
+  servicio `odoo-server-19.0` recargó el registro tras la señalización en base
+  de datos.
+- Prueba en la copia `motorboxes_report_test` y en producción (transacción
+  revertida): `P00059` (Solicitud de cotización) y `P00054` (Orden de compra)
+  muestran una sola vez `MOTORBOXES`, la dirección y el teléfono, sin el bloque
+  "Dirección de envío". Al simular un almacén con dirección distinta, el bloque
+  vuelve a mostrarse.
+- Archivos modificados: `views/report_templates.xml`, `__manifest__.py`
+  (versión `19.0.9.0.1`), `CAMBIOS.md`, `README.md`.
+
+---
+
+## 44. Addon `product_catalog_ux`: Precio con impuesto y búsqueda POS flexible (2026-12-26)
+
+### 44.1 Solicitud y alcance
+
+1. En la vista previa (kanban) de productos de Inventario, Compras y POS,
+   mostrar `Precio` y `Precio con impuesto`; la captura de ejemplo muestra
+   `ACEITE DAUER DEXRON III LT`, `Precio: $ 12,00` y `A la mano: 21,00`.
+   La descripción y la línea `A la mano` no se modifican.
+2. En el POS, que la búsqueda sea flexible por palabras en cualquier orden:
+   `ACEITE SHELL HX7 10W40 SINTETICO 1L` debe encontrarse escribiendo
+   `shell 10w40`, `aceite 10w40` o `aceite sintetico` (antes se exigía
+   coincidencia contigua y en orden).
+
+### 44.2 Decisión de diseño
+
+- Se creó un addon nuevo independiente, `product_catalog_ux` (versión
+  `19.0.1.0.0`), en `C:\odoo\addons\product_catalog_ux`, con dependencias
+  `product`, `stock`, `purchase`, `point_of_sale`. No se mezcla con la lógica
+  de márgenes de `product_custom_margin`, que no cambia de código ni de versión.
+- La "vista previa" de la captura corresponde al kanban de `product.template`
+  (vista 517 + herencia de `stock` 743), compartido por las acciones de
+  productos de Inventario (282), POS (566) y Compras. Heredarlo cubre los tres
+  módulos; también se hereda el kanban de variantes `product.product` (476).
+- Quedan fuera de alcance el catálogo de productos dentro de una Orden de
+  Compra (`product_kanban_catalog`) y las tarjetas/popup del POS; el popup del
+  POS ya muestra precio sin/con impuesto.
+
+### 44.3 Implementación
+
+- `models/product_template.py`: campo calculado `price_with_tax` (Float,
+  `digits="Product Price"`), con
+  `taxes_id._filter_taxes_by_company(env.company).compute_all(price,
+  currency, quantity=1.0, product=template)["total_included"]`. Respeta
+  impuestos de la compañía activa, productos exentos o sin impuesto (devuelve
+  el mismo precio) e impuestos incluidos en el precio.
+- `models/product_product.py`: `price_with_tax` de la variante usando
+  `lst_price` (incluye extra de variante) y la lógica de la plantilla.
+- `views/product_views.xml`:
+  - Herencia de `product.product_template_kanban_view`: inserta
+    `<div class="o_product_kanban_price_with_tax">Precio con impuesto:
+    <field name="price_with_tax" widget="monetary" .../></div>` después del
+    `<span>` de `list_price` y antes de la línea `A la mano` (orden final:
+    `Precio` → `Precio con impuesto` → `A la mano` → propiedades).
+  - Herencia de `product.product_kanban_view`: agrega `currency_id` al kanban,
+    convierte `lst_price` a widget monetario e inserta el mismo bloque después.
+  - La etiqueta `Precio con impuesto:` es texto literal en la vista (empresa en
+    español).
+- `static/src/app/utils/product_search.js`: `getProductSearchTokens` normaliza
+  la consulta (minúsculas, sin acentos, sin espacios sobrantes) y
+  `matchProductsBySearchTokens` exige que todas las palabras estén en
+  `product.searchString` sin importar orden ni contigüidad. Ordena primero los
+  que contienen la frase completa en el nombre, luego por cantidad de palabras
+  en el nombre, posición de la primera palabra y nombre; con una sola palabra
+  conserva la prioridad original del POS.
+- `static/src/app/services/pos_store_search.js`: `patch` sobre
+  `PosStore.prototype.getProductsBySearchWord` para usar la búsqueda por tokens.
+- `__manifest__.py`: assets en `point_of_sale._assets_pos` (código) y
+  `web.assets_unit_tests` (prueba JS); `data`: `views/product_views.xml`.
+
+### 44.4 Pruebas en base de prueba (`motorboxes_sim_disbattery`)
+
+- Instalación y upgrade de `product_catalog_ux`: sin errores; las herencias de
+  vistas de plantilla y variante compilan.
+- Python (`tests/test_product_catalog_ux.py`, 6 métodos): IVA 16 % (100 → 116),
+  exento/sin impuesto (12 → 12), impuesto incluido (116 → 116), extra de
+  variante (110 con IVA → 127,6), cadena kanban de plantilla (orden Precio →
+  Precio con impuesto → A la mano) y kanban de variante.
+  Comando `--test-enable --test-tags "/product_catalog_ux,/product_custom_margin"`:
+  **98 pruebas, 0 fallos, 0 errores** (`product_catalog_ux` 8 según estadística
+  de Odoo; `product_custom_margin` 96, sin regresiones).
+- JavaScript/Hoot (`static/tests/product_search.test.js`, 8 pruebas, 17
+  aserciones): normalización de tokens, `shell 10w40`, `aceite 10w40`,
+  mayúsculas/acentos y orden invertido, `aceite sintetico`, exigencia de todas
+  las palabras, consulta vacía, orden de resultados, prioridad de una sola
+  palabra y llamada real a `PosStore.prototype.getProductsBySearchWord`
+  parcheado. Resultado: **Passed 8 tests (17 assertions)**, 0 fallos.
+  Se ejecutó con el runner `WebSuite.test_unit_desktop` filtrando
+  `[@product_catalog_ux/product_search]`; requirió `websocket-client` instalado
+  en un directorio temporal vía `PYTHONPATH` y usar temporalmente un usuario
+  `admin/admin` en la base de prueba, restaurando login y contraseña originales
+  al terminar.
+- Datos de prueba: `ACEITE DAUER DEXRON III LT` (id 74 en prueba, precio 7,92
+  con IVA 16 % → 9,19) y `ACEITE SHELL HX7 10W40 SINTETICO 1L` (17,00 con IVA
+  16 % → 19,72). En producción los impuestos de esos productos son distintos
+  (ver 30.6).
+
+### 44.5 Respaldo y despliegue en producción
+
+- Respaldo previo de producción con `pg_dump -Fc`:
+  `C:\odoo\backups\motorboxes_pre_product_catalog_ux_20261226_152339.dump`
+  (7.389.699 bytes, verificado con `pg_restore -l`, 12.501 entradas de TOC).
+- Instalación limpia del addon el 2026-12-26:
+  `odoo-bin -c "C:\Program Files\Odoo 19.0.20261023\server\odoo.conf"
+  -d motorboxes -i product_catalog_ux --stop-after-init --no-http`
+  (código de salida 0, log
+  `C:\odoo\backups\install_product_catalog_ux_20261226_152404.log`). El addon
+  no tiene datos previos que migrar ni campos almacenados.
+- El servicio `odoo-server-19.0` (puerto 8069) recargó el registro tras la
+  señalización en base de datos; no fue necesario reiniciarlo.
+
+### 44.6 Verificación en producción (`motorboxes`)
+
+- `ir_module_module`: `product_catalog_ux` en estado `installed`, versión
+  `19.0.1.0.0`; `product_custom_margin` sigue en `19.0.9.0.1` `installed`.
+- Campos `price_with_tax` presentes en `product.template` y `product.product`.
+- `ACEITE DAUER DEXRON III LT` (id 74): `list_price = 12,00`, impuesto
+  `0% EXEMPT` → `price_with_tax = 12,00` (variante 12,00), igual que la captura.
+  `ACEITE SHELL HX7 10W40 SINTETICO 1L` (id 38): `17,00` con `0% EXEMPT` →
+  `17,00` en producción. `PEGATANKE TRANSPARENTE 34G` (id 10): `8,62` con IVA
+  16 % → `10,00`.
+- Vistas kanban compiladas en `es_VE`: contienen `list_price`/`lst_price`,
+  `price_with_tax`, la etiqueta `Precio con impuesto:` y `qty_available`; el
+  orden es `Precio` → `Precio con impuesto` → `A la mano`. La vista de
+  variantes incluye `currency_id` y ambos precios con widget monetario.
+- Bundle `point_of_sale._assets_pos`: incluye
+  `/product_catalog_ux/static/src/app/services/pos_store_search.js` y
+  `/product_catalog_ux/static/src/app/utils/product_search.js`.
+- Las acciones de productos de Inventario (282) y POS (566) conservan
+  `kanban` como primer modo de vista; Compras usa el mismo kanban de
+  `product.template`.
+- Servicio en ejecución: `GET http://localhost:8069/web/login?db=motorboxes`
+  respondió HTTP 200 tras recargar el registro (`Reloading the model registry
+  after database signaling`, `Registry loaded in 0.762s`), y
+  `GET /product_catalog_ux/static/src/app/utils/product_search.js` respondió
+  HTTP 200 con `matchProductsBySearchTokens`. Sin errores en el log del
+  servicio por estos cambios.
+- Script de verificación:
+  `C:\Users\MOTORBOXES\AppData\Local\Temp\opencode\pcm_sim\verify_prod_catalog_ux.py`
+  (solo lectura, termina con `rollback`).
+
+### 44.7 Reversibilidad
+
+- El addon no guarda datos: `price_with_tax` es calculado y no almacenado.
+- Para desinstalarlo: `odoo-bin -c <odoo.conf> -d motorboxes --stop-after-init
+  --no-http` con `-u product_catalog_ux` y desinstalación desde Aplicaciones,
+  o eliminar el módulo; para revertir por completo el despliegue se restaura el
+  respaldo previo `motorboxes_pre_product_catalog_ux_20261226_152339.dump`
+  (deteniendo el servicio antes de restaurar) y se elimina la carpeta
+  `C:\odoo\addons\product_catalog_ux`.
+- En el POS, quitar el addon revierte la búsqueda a la coincidencia contigua
+  original sin cambios de datos.
+
+### 44.8 Archivos creados / modificados
+
+- Nuevo addon `C:\odoo\addons\product_catalog_ux`:
+  `__init__.py`, `__manifest__.py`, `README.md`,
+  `models/__init__.py`, `models/product_template.py`,
+  `models/product_product.py`, `views/product_views.xml`,
+  `static/src/app/utils/product_search.js`,
+  `static/src/app/services/pos_store_search.js`,
+  `static/tests/product_search.test.js`,
+  `tests/__init__.py`, `tests/test_product_catalog_ux.py`.
+- Documentación: `CAMBIOS.md` (esta sección) y `README.md` (lista de addons).
+  `product_custom_margin` no cambia de código ni de versión.
+
+## 45. Botón `Consulta de precio` en el POS (`product_catalog_ux` 19.0.1.1.0, 2026-12-26)
+
+### 45.1 Solicitud y alcance
+
+- Agregar en la barra superior del POS un botón `Consulta de precio` que abra
+  un popup de solo consulta con búsqueda flexible por palabras en cualquier
+  orden, precio sin IVA y precio con IVA de cada resultado, y un botón
+  `Agregar` para añadir el producto al pedido actual.
+- La etiqueta `Consulta de precio` fue confirmada por el usuario. El usuario
+  indicó que no usa listas de precios; si el pedido actual tiene lista de
+  precios o posición fiscal, el popup las respeta; si no, muestra el precio de
+  lista del producto.
+
+### 45.2 Decisión de diseño e implementación
+
+- Se mantiene el addon independiente `product_catalog_ux`, ahora versión
+  `19.0.1.1.0`; `product_custom_margin` no cambia de código ni de versión.
+- `static/src/app/components/navbar/price_query_navbar.xml`: hereda
+  `point_of_sale.Navbar` (`t-inherit-mode="extension"`) e inserta el botón
+  antes de `<Input>` (`xpath expr="//Input" position="before"`), visible con
+  `t-if="pos.showSearchButton()"`, icono `fa fa-fw fa-tag`, texto `Consulta de
+  precio` solo si `!ui.isSmall` y clase `.o_price_query_btn`. El botón abre el
+  popup mediante `patch(Navbar.prototype, { openPriceQuery() { ... } })` en
+  `price_query_navbar.js`.
+- `static/src/app/utils/price_query.js`:
+  - `searchPriceQueryProducts(pos, query, limit=50)` reutiliza la búsqueda
+    flexible del POS (`pos.getProductsBySearchWord`, ya parcheada por el paso
+    2) sobre los `product.template` del POS, aplica
+    `pos.filterExcludedProducts`, limita a 50 resultados e informa
+    `total`/`truncated`.
+  - `getPriceQueryDetails(product, { pricelist, fiscalPosition })` usa
+    `product.getComboTaxDetails` para combos y `product.getTaxDetails` para el
+    resto, pasando la lista de precios y la posición fiscal del pedido si
+    existen. Devuelve `total_excluded_currency`/`total_included_currency` (con
+    respaldo en `total_excluded`/`total_included`).
+- `price_query_popup.js` / `.xml` / `.scss`: `PriceQueryPopup` basado en
+  `Dialog`, título `Consulta de precio`, foco automático en el buscador,
+  estado reactivo `searchWord`, resultados y precios memoizados por consulta,
+  formato con `pos.env.utils.formatCurrency`, precios `Precio sin IVA:` /
+  `Precio con IVA:` (`.o_price_query_price_excl` /
+  `.o_price_query_price_incl`), aviso de truncado, mensajes `Escriba para
+  buscar un producto` y `No se encontraron productos`, y botón `Cerrar`.
+  Cada resultado muestra `Agregar` (`.o_price_query_add`), que llama
+  `pos.addLineToCurrentOrder({ product_tmpl_id: product }, {})`; si se crea la
+  línea cierra el popup y, si el producto tiene productos opcionales, abre
+  `OptionalProductPopup`. Si no hay línea no cierra; los errores se notifican
+  como `danger`.
+- `__manifest__.py`: versión `19.0.1.1.0`, descripción y resumen ampliados.
+  El glob de assets `product_catalog_ux/static/src/**/*` ya incluye los nuevos
+  archivos JS/XML/SCSS.
+
+### 45.3 Pruebas en base de prueba (`motorboxes_sim_disbattery`)
+
+- Hoot (`static/tests/price_query.test.js`, 5 pruebas nuevas, más las 8 de
+  `product_search.test.js`): **13 pruebas, 58 aserciones, 0 fallos** con
+  `--test-tags "/web:WebSuite.test_unit_desktop[@product_catalog_ux]"` (sin
+  `-u`; con `-u` Odoo no carga las pruebas del módulo).
+  - `getPriceQueryDetails`: 100 + 15 % → 100/115; 100 + 25 % → 100/125; con
+    lista de precios fija de 3,00 → 3,00/3,75; impuesto incluido 300 con 15 %
+    → 260,87/300,00.
+  - `searchPriceQueryProducts`: consulta vacía, `chair wood` → `Wood chair` /
+    `Free Product - Wood chair`, `included tax` → `Tax Included Product`,
+    exclusión de producto especial y no disponible, y truncado con límite 1.
+  - Popup: busca `included tax`, muestra `$ 260.87` sin IVA y `$ 300.00` con
+    IVA, busca `chair wood` (2 resultados), avisa `No se encontraron
+    productos` y cierra.
+  - Agregar: inserta el producto 24 (`Tax Included Product`) como línea del
+    pedido actual en cantidad 1 y cierra el popup; también se verificó desde
+    el navbar real montado con `setupAndMountPosApp()`.
+- Para ejecutar Hoot fue necesario activar temporalmente `en_US` en la base de
+  prueba (los datos mock del POS usan `lang: "en_US"`) y usar temporalmente un
+  usuario `admin/admin`; al terminar se restauraron `en_US` inactivo, el login
+  `motorboxesca@gmail.com` y su hash original.
+- Python (`--test-enable --test-tags "/product_catalog_ux,/product_custom_margin"`):
+  **98 pruebas, 0 fallos, 0 errores** (sin regresiones en
+  `product_custom_margin`).
+
+### 45.4 Respaldo y despliegue en producción (`motorboxes`)
+
+- Respaldo previo con `pg_dump -Fc`:
+  `C:\odoo\backups\motorboxes_pre_catalog_ux_19.1.1.0_20261226_163515.dump`
+  (7.386.723 bytes, 12.501 entradas TOC verificadas con `pg_restore -l` en
+  `motorboxes_pre_catalog_ux_19.1.1.0_20261226_163515.toc.txt`).
+- Versiones previas: `product_catalog_ux` `19.0.1.0.0` y
+  `product_custom_margin` `19.0.9.0.1`, ambas `installed`.
+- Actualización del 2026-12-26:
+  `odoo-bin -c "C:\Program Files\Odoo 19.0.20261023\server\odoo.conf"
+  -d motorboxes -u product_catalog_ux --stop-after-init --no-http
+  --logfile C:\odoo\backups\upgrade_product_catalog_ux_19.0.1.1.0_20261226_163515.log`
+  (código de salida 0; `Module product_catalog_ux loaded in 0.49s`, 99 módulos
+  cargados, sin errores).
+- El servicio `odoo-server-19.0` (puerto 8069) recargó el registro tras la
+  señalización en base de datos (`Registry loaded in 0.345s`); no fue
+  necesario reiniciarlo.
+
+### 45.5 Verificación en producción
+
+- `ir_module_module`: `product_catalog_ux` `installed` `19.0.1.1.0`;
+  `product_custom_margin` sigue `installed` `19.0.9.0.1`.
+- `ir.qweb._get_asset_content("point_of_sale._assets_pos")` incluye los 8
+  archivos del addon: `price_query_navbar.js/.xml`,
+  `price_query_popup.js/.xml/.scss`, `price_query.js`, `pos_store_search.js`
+  y `product_search.js`.
+- Precios verificados contra `compute_all` de impuestos:
+  `ACEITE DAUER DEXRON III LT` (id 74) 12,00 con `0% EXEMPT` → 12,00/12,00;
+  `ACEITE SHELL HX7 10W40 SINTETICO 1L` (id 38) 17,00 con `0% EXEMPT` →
+  17,00/17,00; `PEGATANKE TRANSPARENTE 34G` (id 10) 8,62 con IVA 16 % →
+  8,62/10,00. Los valores de `price_with_tax` siguen coincidiendo.
+- `GET http://localhost:8069/web/login?db=motorboxes` respondió HTTP 200 tras
+  la recarga; los archivos nuevos `price_query.js`, `price_query_popup.js` y
+  `price_query_navbar.xml` respondieron HTTP 200; sin errores en el log del
+  servicio por estos cambios.
+- Script de verificación (solo lectura, termina con `rollback`):
+  `C:\Users\MOTORBOXES\AppData\Local\Temp\opencode\pcm_sim\verify_prod_catalog_ux_1110.py`.
+
+### 45.6 Reversibilidad
+
+- El addon no agrega campos almacenados ni datos: la consulta de precio y sus
+  precios se calculan en el POS. Para revertir el despliegue completo se
+  detiene el servicio, se restaura el respaldo
+  `motorboxes_pre_catalog_ux_19.1.1.0_20261226_163515.dump` y se elimina la
+  carpeta `C:\odoo\addons\product_catalog_ux`; también puede desinstalarse el
+  módulo desde Aplicaciones y retirar los archivos nuevos.
+- La actualización solo cambia la versión registrada del módulo y las vistas
+  ya heredadas del paso 1; no modifica datos de productos, impuestos, pedidos
+  ni `product_custom_margin`.
+
+### 45.7 Archivos creados / modificados
+
+- Nuevos en `C:\odoo\addons\product_catalog_ux`:
+  `static/src/app/utils/price_query.js`,
+  `static/src/app/components/navbar/price_query_navbar.js`,
+  `static/src/app/components/navbar/price_query_navbar.xml`,
+  `static/src/app/components/popups/price_query_popup/price_query_popup.js`,
+  `static/src/app/components/popups/price_query_popup/price_query_popup.xml`,
+  `static/src/app/components/popups/price_query_popup/price_query_popup.scss`,
+  `static/tests/price_query.test.js`.
+- Modificados: `__manifest__.py`, `README.md` y `CAMBIOS.md` (esta sección
+  y la lista de addons del `README.md` raíz).

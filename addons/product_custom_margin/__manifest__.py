@@ -1,6 +1,6 @@
 {
     "name": "Custom Margin - Compras, Inventario y POS (Venezuela)",
-    "version": "19.0.6.0.1",
+    "version": "19.0.9.0.1",
     "category": "Purchases/Purchases",
     "summary": "Costo editable y cálculo por línea de ganancia, precio de venta, IVA "
     "y precio final; descuento de línea y descuento global de compra.",
@@ -24,10 +24,23 @@ Extiende el margen financiero de productos al flujo de compras:
   porcentaje o monto fijo antes de IVA, con botones Aplicar descuento global y
   Quitar descuento. Se combina de forma multiplicativa con el descuento de línea
   (10 % + 10 % = 19 %), es idempotente y restaura el descuento original al
-  quitarlo. Al confirmar/validar se actualizan costo, precio de venta e IVA del
-  producto; la factura creada desde la orden hereda el descuento sin duplicarlo.
-  El PDF muestra la fila Descuento global y la columna final se llama
-  % desc. línea.
+  quitarlo.
+* Segundo descuento global de compra (por ejemplo pronto pago y descuento en
+  divisas), debajo del primero, con los mismos tipos porcentaje o monto fijo y
+  botones propios Aplicar descuento global 2 y Quitar descuento 2. Los
+  descuentos sucesivos son multiplicativos: 40 % + 4 % equivalen a 42,4 %, no a
+  44 %. Se puede aplicar o quitar cualquiera de los dos sin borrar el otro; el
+  monto fijo se reparte secuencialmente (global 1 y luego global 2 sobre la base
+  restante). La confirmación/validación se bloquea si cualquiera queda
+  pendiente. Al aplicar o quitar los descuentos globales se conserva aparte el
+  costo y el precio de venta escritos en el formulario: quitar ambos restaura
+  exactamente esos valores originales (no un resultado de fórmula) y el precio
+  de venta no se modifica al aplicar los descuentos.
+* Al confirmar/validar se actualizan costo, precio de venta e IVA del producto;
+  la factura creada desde la orden hereda ambos descuentos sin duplicarlos y
+  `product.supplierinfo` conserva el descuento original de línea. El PDF muestra
+  las filas Descuento global y Descuento global 2, y la columna final se llama
+  % desc. línea. La auditoría de la factura registra ambos descuentos.
 * Fórmulas por línea::
 
       Costo ajustado = Costo unitario USD * Tasa Binance / Tasa BCV
@@ -41,6 +54,13 @@ Extiende el margen financiero de productos al flujo de compras:
   el IVA %) y se ajusta automáticamente el % de ganancia. Si modifica el
   Precio de venta, se ajusta el % de ganancia. Si modifica costo, ganancia o
   IVA, se recalculan los importes dependientes.
+* El Costo unitario (USD) escrito en la línea de compra sincroniza el precio
+  unitario de Odoo (price_unit) y recalcula Subtotal, IVA y Total general de la
+  orden, aunque el producto se haya creado sin costo o el precio esté en cero.
+* El IVA (%) y el IVA (USD) escritos en la línea sincronizan los impuestos de
+  compra (tax_ids): IVA 0 deja la línea sin impuesto y baja el IVA y el Total
+  general; una tasa mayor usa el impuesto de compra de la compañía con esa
+  tasa. Aplica a órdenes de compra y facturas directas de proveedor.
 * El precio unitario de Odoo (price_unit) y el Importe (price_subtotal) quedan
   como columnas opcionales ocultas por defecto; se pueden mostrar u ocultar
   desde el filtro de campos de la lista.

@@ -1,4 +1,4 @@
-from odoo import _, api, fields, models
+from odoo import Command, _, api, fields, models
 from odoo.exceptions import UserError, ValidationError
 from odoo.tools import float_compare, float_round
 
@@ -10,6 +10,13 @@ CTX_GLOBAL_SYNC = "product_custom_margin_global_sync"
 # Parámetro opcional de porcentaje máximo para usuarios sin rol gerente.
 MAX_GLOBAL_DISCOUNT_PARAM = "product_custom_margin.max_global_discount_percent"
 GLOBAL_DISCOUNT_TYPES = [("percent", "Porcentaje (%)"), ("amount", "Monto fijo")]
+# Bloques de descuento global disponibles en cabecera (1 y 2).
+GLOBAL_DISCOUNT_BLOCKS = (1, 2)
+# Campo de línea donde se guarda el porcentaje aplicado por cada bloque global.
+GLOBAL_DISCOUNT_LINE_FIELD = {
+    1: "margin_global_discount_applied_percent",
+    2: "margin_global_discount2_applied_percent",
+}
 # El POS venezolano exige VEF; se acepta VES como alternativa en instalaciones
 # que solo tengan activa esa moneda.
 BCV_CURRENCY_CODES = ("VEF", "VES")
@@ -114,6 +121,61 @@ class ProductCustomMarginMixin(models.AbstractModel):
         tracking=True,
         help="Motivo comercial del descuento global, para auditoría.",
     )
+    margin_global_discount2_type = fields.Selection(
+        selection=GLOBAL_DISCOUNT_TYPES,
+        string="Tipo de descuento global 2",
+        default="percent",
+        copy=True,
+        tracking=True,
+        help="Porcentaje: segundo descuento porcentual (por ejemplo pronto pago o "
+        "descuento en divisas) aplicado sobre el monto restante después del primer "
+        "descuento global y del descuento de línea.\n"
+        "Monto fijo: importe antes de IVA en la moneda del documento, repartido "
+        "secuencialmente sobre la base restante después del descuento global 1.",
+    )
+    margin_global_discount2_value = fields.Float(
+        string="Descuento global 2",
+        digits=(16, 2),
+        default=0.0,
+        copy=True,
+        tracking=True,
+        help="Valor del segundo descuento global. Si el tipo es porcentaje debe ser "
+        "menor a 100; si es monto fijo se expresa en la moneda del documento y debe "
+        "ser menor a la base restante después del descuento global 1. Los descuentos "
+        "sucesivos son multiplicativos: 40 % + 4 % equivalen a 42,4 %, no a 44 %.",
+    )
+    margin_global_discount2_amount = fields.Float(
+        string="Descuento global 2 (monto)",
+        digits=AMOUNT_DIGITS,
+        compute="_compute_margin_global_discount2_amount",
+        help="Monto estimado del segundo descuento global en la moneda del documento.",
+    )
+    margin_global_discount2_applied_type = fields.Selection(
+        selection=GLOBAL_DISCOUNT_TYPES,
+        string="Tipo de descuento global 2 aplicado",
+        copy=True,
+        readonly=True,
+    )
+    margin_global_discount2_applied_value = fields.Float(
+        string="Descuento global 2 aplicado",
+        digits=(16, 2),
+        default=0.0,
+        copy=True,
+        readonly=True,
+    )
+    margin_global_discount2_is_pending = fields.Boolean(
+        string="Descuento global 2 pendiente",
+        compute="_compute_margin_global_discount2_is_pending",
+        help="Hay un segundo descuento global escrito que no coincide con el aplicado "
+        "en las líneas. Pulse Aplicar descuento global 2 o Quitar descuento 2 antes "
+        "de confirmar/validar.",
+    )
+    margin_global_discount2_reason = fields.Char(
+        string="Motivo del descuento 2 (opcional)",
+        copy=True,
+        tracking=True,
+        help="Motivo comercial del segundo descuento global, para auditoría.",
+    )
 
     # ------------------------------------------------------------------
     # Validaciones
@@ -125,26 +187,48 @@ class ProductCustomMarginMixin(models.AbstractModel):
             if record.margin_binance_rate < 0 or record.margin_bcv_rate < 0:
                 raise ValidationError(_("Las tasas Binance y BCV no pueden ser negativas."))
 
-    @api.constrains("margin_global_discount_type", "margin_global_discount_value")
+    @api.constrains(
+        "margin_global_discount_type",
+        "margin_global_discount_value",
+        "margin_global_discount2_type",
+        "margin_global_discount2_value",
+    )
     def _check_margin_global_discount_values(self):
         """Rechaza valores negativos y porcentajes globales de 100 % o más."""
         for record in self:
             if not record._margin_global_discount_applies_to_document():
                 continue
-            value = record.margin_global_discount_value or 0.0
-            if value < 0:
-                raise ValidationError(_("El descuento global no puede ser negativo."))
-            if record.margin_global_discount_type == "percent" and value >= 100:
-                raise ValidationError(
-                    _(
-                        "El porcentaje de descuento global debe ser menor a 100 %. "
-                        "Para un descuento total use una nota de crédito."
+            for block in GLOBAL_DISCOUNT_BLOCKS:
+                suffix = "" if block == 1 else " 2"
+                value = record[record._margin_global_discount_field(block, "value")] or 0.0
+                if value < 0:
+                    raise ValidationError(
+                        _("El descuento global%(suffix)s no puede ser negativo.", suffix=suffix)
                     )
-                )
+                if (
+                    record[record._margin_global_discount_field(block, "type")] == "percent"
+                    and value >= 100
+                ):
+                    raise ValidationError(
+                        _(
+                            "El porcentaje de descuento global%(suffix)s debe ser menor a "
+                            "100 %%. Para un descuento total use una nota de crédito.",
+                            suffix=suffix,
+                        )
+                    )
 
     # ------------------------------------------------------------------
     # Descuento global
     # ------------------------------------------------------------------
+    def _margin_global_discount_field(self, block, name):
+        """Nombre del campo de cabecera de un bloque global (1 o 2)."""
+        suffix = "" if block == 1 else str(block)
+        return f"margin_global_discount{suffix}_{name}"
+
+    def _margin_global_discount_label(self, block):
+        """Etiqueta corta del bloque global para mensajes al usuario."""
+        return "" if block == 1 else f" {block}"
+
     def _margin_global_discount_applies_to_document(self):
         """Indica si el documento admite descuento global (cada modelo lo concreta)."""
         return True
@@ -153,66 +237,96 @@ class ProductCustomMarginMixin(models.AbstractModel):
         """Devuelve las líneas de producto elegibles para el descuento global."""
         raise NotImplementedError
 
-    def _margin_get_global_discount_base_amount(self):
-        """Devuelve la base neta (sin IVA y después del descuento original)."""
+    def _margin_get_global_discount_base_amount(self, block=1):
+        """Devuelve la base neta (sin IVA) sobre la que aplica el bloque global.
+
+        Para el bloque 1 es la base posterior al descuento original de la línea.
+        Para el bloque 2 es la base restante después de aplicar el descuento
+        global 1 vigente en las líneas.
+        """
         self.ensure_one()
-        return sum(
-            line._margin_global_discount_base()
-            for line in self._margin_get_global_discount_lines()
-            if line._margin_global_discount_base() > 0
-        )
+        total = 0.0
+        for line in self._margin_get_global_discount_lines():
+            base = line._margin_global_discount_base()
+            if base <= 0:
+                continue
+            if block == 2:
+                base *= line._margin_global_discount_g1_factor()
+            total += base
+        return total
 
     def _margin_global_discount_currency(self):
         """Moneda del documento usada para redondear el descuento global."""
         self.ensure_one()
         return self.currency_id or self.company_id.currency_id or self.env.company.currency_id
 
-    def _compute_margin_global_discount_amount(self):
-        """Calcula el monto estimado del descuento global en la moneda del documento."""
+    def _compute_margin_global_discount_amount_for(self, block):
+        """Calcula el monto estimado de un bloque global en la moneda del documento."""
+        type_field = self._margin_global_discount_field(block, "type")
+        value_field = self._margin_global_discount_field(block, "value")
+        amount_field = self._margin_global_discount_field(block, "amount")
         for record in self:
-            value = max(record.margin_global_discount_value or 0.0, 0.0)
-            if record.margin_global_discount_type == "percent":
-                amount = (
-                    record._margin_get_global_discount_base_amount() * min(value, 100.0) / 100.0
-                )
+            value = max(record[value_field] or 0.0, 0.0)
+            if record[type_field] == "percent":
+                base = record._margin_get_global_discount_base_amount(block)
+                amount = base * min(value, 100.0) / 100.0
             else:
                 amount = value
-            record.margin_global_discount_amount = record._margin_global_discount_currency().round(
-                amount
-            )
+            record[amount_field] = record._margin_global_discount_currency().round(amount)
 
-    def _compute_margin_global_discount_is_pending(self):
+    def _compute_margin_global_discount_amount(self):
+        """Calcula el monto estimado del descuento global 1."""
+        self._compute_margin_global_discount_amount_for(1)
+
+    def _compute_margin_global_discount2_amount(self):
+        """Calcula el monto estimado del descuento global 2."""
+        self._compute_margin_global_discount_amount_for(2)
+
+    def _compute_margin_global_discount_is_pending_for(self, block):
         """Detecta un descuento escrito que no coincide con lo aplicado en las líneas."""
+        type_field = self._margin_global_discount_field(block, "type")
+        value_field = self._margin_global_discount_field(block, "value")
+        applied_type_field = self._margin_global_discount_field(block, "applied_type")
+        applied_value_field = self._margin_global_discount_field(block, "applied_value")
+        pending_field = self._margin_global_discount_field(block, "is_pending")
+        line_field = GLOBAL_DISCOUNT_LINE_FIELD[block]
         for record in self:
             if not record._margin_global_discount_applies_to_document():
-                record.margin_global_discount_is_pending = False
+                record[pending_field] = False
                 continue
-            value = float_round(record.margin_global_discount_value or 0.0, precision_digits=2)
-            applied = float_round(
-                record.margin_global_discount_applied_value or 0.0, precision_digits=2
-            )
+            value = float_round(record[value_field] or 0.0, precision_digits=2)
+            applied = float_round(record[applied_value_field] or 0.0, precision_digits=2)
             if applied <= 0:
-                record.margin_global_discount_is_pending = value > 0
+                record[pending_field] = value > 0
                 continue
             pending = (
-                record.margin_global_discount_type != record.margin_global_discount_applied_type
-                or abs(value - applied) > 0.01
+                record[type_field] != record[applied_type_field] or abs(value - applied) > 0.01
             )
             if not pending:
                 pending = any(
-                    (line.margin_global_discount_applied_percent or 0.0) <= 0
+                    (line[line_field] or 0.0) <= 0
                     for line in record._margin_get_global_discount_lines()
                     if line._margin_global_discount_base() > 0
                 )
-            record.margin_global_discount_is_pending = pending
+            record[pending_field] = pending
+
+    def _compute_margin_global_discount_is_pending(self):
+        """Detecta si el descuento global 1 quedó pendiente de aplicar."""
+        self._compute_margin_global_discount_is_pending_for(1)
+
+    def _compute_margin_global_discount2_is_pending(self):
+        """Detecta si el descuento global 2 quedó pendiente de aplicar."""
+        self._compute_margin_global_discount_is_pending_for(2)
 
     def _margin_check_global_discount_editable(self):
         """Valida que el documento permita aplicar o quitar el descuento global."""
         return
 
-    def _margin_check_global_discount_limit(self, value, total_base):
+    def _margin_check_global_discount_limit(self, value, total_base, block=1):
         """Aplica el límite opcional de porcentaje global para usuarios no gerentes."""
-        if (self.margin_global_discount_type or "percent") == "percent":
+        type_field = self._margin_global_discount_field(block, "type")
+        label = self._margin_global_discount_label(block)
+        if (self[type_field] or "percent") == "percent":
             effective_percent = value
         else:
             effective_percent = value / total_base * 100.0 if total_base else 0.0
@@ -236,9 +350,10 @@ class ProductCustomMarginMixin(models.AbstractModel):
             return
         raise UserError(
             _(
-                "El descuento global de %(value)s %% supera el máximo permitido de "
+                "El descuento global%(suffix)s de %(value)s %% supera el máximo permitido de "
                 "%(limit)s %% para su usuario. Solicite a un gerente de compras o "
                 "contabilidad que lo aplique.",
+                suffix=label,
                 value=f"{effective_percent:.2f}",
                 limit=f"{max_percent:.2f}",
             )
@@ -248,24 +363,24 @@ class ProductCustomMarginMixin(models.AbstractModel):
         """Precisión decimal configurada para el campo Descuento de Odoo."""
         return self.env["decimal.precision"].precision_get("Discount") or 2
 
-    def _margin_global_discount_percents(self, lines, total_base, value):
-        """Calcula el porcentaje global efectivo que corresponde a cada línea."""
+    def _margin_gd_percents_from_bases(self, lines, bases, value, dtype):
+        """Calcula el porcentaje efectivo por línea para un valor y base dados."""
         precision = self._margin_global_discount_precision()
-        dtype = self.margin_global_discount_type or "percent"
         if dtype == "percent":
             return {line.id: float_round(value, precision_digits=precision) for line in lines}
+        total_base = sum(bases[line.id] for line in lines)
+        if total_base <= 0:
+            return {line.id: 0.0 for line in lines}
         # Monto fijo antes de IVA repartido proporcional al neto de cada línea.
         raw_percent = value / total_base * 100.0
         max_percent = 100.0 - 10.0 ** (-precision)
         base_percent = min(float_round(raw_percent, precision_digits=precision), max_percent)
         percents = {line.id: base_percent for line in lines}
         # Ajusta el residuo de redondeo en la última línea elegible.
-        actual = sum(
-            line._margin_global_discount_base() * percents[line.id] / 100.0 for line in lines
-        )
+        actual = sum(bases[line.id] * percents[line.id] / 100.0 for line in lines)
         diff = value - actual
         last_line = lines[-1]
-        last_base = last_line._margin_global_discount_base()
+        last_base = bases[last_line.id]
         if last_base > 0 and abs(diff) > 0.000001:
             adjusted = float_round(
                 base_percent + diff / last_base * 100.0,
@@ -274,8 +389,35 @@ class ProductCustomMarginMixin(models.AbstractModel):
             percents[last_line.id] = max(0.0, min(adjusted, max_percent))
         return percents
 
-    def _margin_apply_global_discount(self):
-        """Materializa el descuento global en el descuento de cada línea de producto."""
+    def _margin_global_discount_percents(self, lines, total_base, value, block=1):
+        """Calcula el porcentaje global efectivo del bloque sobre cada línea."""
+        type_field = self._margin_global_discount_field(block, "type")
+        dtype = self[type_field] or "percent"
+        bases = {}
+        for line in lines:
+            base = line._margin_global_discount_base()
+            if block == 2:
+                base *= line._margin_global_discount_g1_factor()
+            bases[line.id] = base
+        return self._margin_gd_percents_from_bases(lines, bases, value, dtype)
+
+    def _margin_gd_lines_with_base(self, block=1):
+        """Devuelve las líneas elegibles con base positiva y la base de cada una."""
+        lines = []
+        bases = {}
+        for line in self._margin_get_global_discount_lines():
+            base = line._margin_global_discount_base()
+            if base <= 0:
+                continue
+            if block == 2:
+                base *= line._margin_global_discount_g1_factor()
+            if base > 0:
+                lines.append(line)
+                bases[line.id] = base
+        return lines, bases
+
+    def _margin_apply_global_discount_block(self, block):
+        """Materializa en las líneas el descuento global del bloque indicado."""
         self.ensure_one()
         self._margin_check_global_discount_editable()
         if not self._margin_global_discount_applies_to_document():
@@ -283,66 +425,162 @@ class ProductCustomMarginMixin(models.AbstractModel):
                 _("El descuento global solo aplica a órdenes de compra y facturas de proveedor.")
             )
         precision = self._margin_global_discount_precision()
-        dtype = self.margin_global_discount_type or "percent"
-        value = float_round(self.margin_global_discount_value or 0.0, precision_digits=precision)
+        label = self._margin_global_discount_label(block)
+        type_field = self._margin_global_discount_field(block, "type")
+        value_field = self._margin_global_discount_field(block, "value")
+        applied_type_field = self._margin_global_discount_field(block, "applied_type")
+        applied_value_field = self._margin_global_discount_field(block, "applied_value")
+        dtype = self[type_field] or "percent"
+        value = float_round(self[value_field] or 0.0, precision_digits=precision)
         if value <= 0:
-            raise UserError(_("Indique un descuento global mayor a cero antes de aplicarlo."))
-        lines = [
-            line
-            for line in self._margin_get_global_discount_lines()
-            if line._margin_global_discount_base() > 0
-        ]
+            raise UserError(
+                _(
+                    "Indique un descuento global%(suffix)s mayor a cero antes de aplicarlo.",
+                    suffix=label,
+                )
+            )
+        lines, bases = self._margin_gd_lines_with_base(block)
         if not lines:
             raise UserError(
                 _("No hay líneas de producto con importe mayor a cero para aplicar el descuento.")
             )
-        total_base = sum(line._margin_global_discount_base() for line in lines)
+        total_base = sum(bases.values())
         if dtype == "percent":
             if value >= 100:
-                raise UserError(_("El porcentaje de descuento global debe ser menor a 100 %."))
+                raise UserError(
+                    _(
+                        "El porcentaje de descuento global%(suffix)s debe ser menor a 100 %%.",
+                        suffix=label,
+                    )
+                )
         elif value >= total_base:
             raise UserError(
                 _(
-                    "El monto fijo del descuento global (%(value)s) debe ser menor a la base "
-                    "neta de las líneas (%(base)s).",
+                    "El monto fijo del descuento global%(suffix)s (%(value)s) debe ser menor a "
+                    "la base neta de las líneas (%(base)s).",
+                    suffix=label,
                     value=value,
                     base=total_base,
                 )
             )
-        self._margin_check_global_discount_limit(value, total_base)
-        percents = self._margin_global_discount_percents(lines, total_base, value)
+        self._margin_check_global_discount_limit(value, total_base, block=block)
+        percents = self._margin_gd_percents_from_bases(lines, bases, value, dtype)
+        g1_field = GLOBAL_DISCOUNT_LINE_FIELD[1]
+        g2_field = GLOBAL_DISCOUNT_LINE_FIELD[2]
+        g1_map = {line.id: line[g1_field] or 0.0 for line in lines}
+        g2_map = {line.id: line[g2_field] or 0.0 for line in lines}
+        if block == 1:
+            g1_map = percents
+            # Si el descuento 2 está aplicado como monto fijo, se redistribuye
+            # sobre la nueva base restante para conservar su importe.
+            applied2_value = self.margin_global_discount2_applied_value or 0.0
+            if applied2_value > 0 and self.margin_global_discount2_applied_type == "amount":
+                bases2 = {
+                    line.id: bases[line.id] * (1.0 - g1_map[line.id] / 100.0) for line in lines
+                }
+                total2 = sum(bases2.values())
+                if applied2_value >= total2:
+                    raise UserError(
+                        _(
+                            "El descuento global 2 de monto fijo (%(value)s) supera la base "
+                            "restante (%(base)s) después del descuento global 1. Ajuste o quite "
+                            "el descuento global 2 antes de aplicar el descuento global 1.",
+                            value=applied2_value,
+                            base=total2,
+                        )
+                    )
+                g2_map = self._margin_gd_percents_from_bases(
+                    lines, bases2, applied2_value, "amount"
+                )
+        else:
+            g2_map = percents
         for line in lines:
-            line._margin_apply_global_percent(percents[line.id])
+            line._margin_write_global_discounts(g1_map[line.id], g2_map[line.id])
         self.write(
             {
-                "margin_global_discount_type": dtype,
-                "margin_global_discount_value": value,
-                "margin_global_discount_applied_type": dtype,
-                "margin_global_discount_applied_value": value,
+                type_field: dtype,
+                value_field: value,
+                applied_type_field: dtype,
+                applied_value_field: value,
             }
         )
         return len(lines)
 
-    def _margin_remove_global_discount(self):
-        """Restaura el descuento original de cada línea y limpia el descuento global."""
+    def _margin_remove_global_discount_block(self, block):
+        """Quita un bloque global conservando el otro descuento global aplicado."""
         self.ensure_one()
         self._margin_check_global_discount_editable()
+        label = self._margin_global_discount_label(block)
+        value_field = self._margin_global_discount_field(block, "value")
+        applied_type_field = self._margin_global_discount_field(block, "applied_type")
+        applied_value_field = self._margin_global_discount_field(block, "applied_value")
+        line_field = GLOBAL_DISCOUNT_LINE_FIELD[block]
+        g1_field = GLOBAL_DISCOUNT_LINE_FIELD[1]
+        g2_field = GLOBAL_DISCOUNT_LINE_FIELD[2]
         lines = self._margin_get_global_discount_lines()
-        restored = len(
-            lines.filtered(lambda line: (line.margin_global_discount_applied_percent or 0) > 0)
-        )
-        lines._margin_restore_global_discount()
+        restored = len(lines.filtered(lambda line: (line[line_field] or 0.0) > 0))
+        g1_map = {line.id: line[g1_field] or 0.0 for line in lines}
+        g2_map = {line.id: line[g2_field] or 0.0 for line in lines}
+        if block == 1:
+            g1_map = {line.id: 0.0 for line in lines}
+            # Mantener el monto fijo del descuento 2 sobre la base liberada.
+            applied2_value = self.margin_global_discount2_applied_value or 0.0
+            if applied2_value > 0 and self.margin_global_discount2_applied_type == "amount":
+                eligible, bases = self._margin_gd_lines_with_base(1)
+                if eligible:
+                    total = sum(bases.values())
+                    if applied2_value >= total:
+                        raise UserError(
+                            _(
+                                "El descuento global 2 de monto fijo (%(value)s) supera la base "
+                                "neta de las líneas (%(base)s). Ajuste el descuento global 2 "
+                                "antes de quitar el descuento global 1.",
+                                value=applied2_value,
+                                base=total,
+                            )
+                        )
+                    redistributed = self._margin_gd_percents_from_bases(
+                        eligible, bases, applied2_value, "amount"
+                    )
+                    g2_map.update(redistributed)
+        else:
+            g2_map = {line.id: 0.0 for line in lines}
+        for line in lines:
+            if (
+                (g1_map[line.id] or 0.0) <= 0
+                and (g2_map[line.id] or 0.0) <= 0
+                and (line[g1_field] or 0.0) <= 0
+                and (line[g2_field] or 0.0) <= 0
+            ):
+                continue
+            line._margin_write_global_discounts(g1_map[line.id], g2_map[line.id])
         self.write(
             {
-                "margin_global_discount_value": 0.0,
-                "margin_global_discount_applied_type": False,
-                "margin_global_discount_applied_value": 0.0,
+                value_field: 0.0,
+                applied_type_field: False,
+                applied_value_field: 0.0,
             }
         )
         return restored
 
+    def _margin_apply_global_discount(self):
+        """Aplica el descuento global 1 escrito en la cabecera."""
+        return self._margin_apply_global_discount_block(1)
+
+    def _margin_apply_global_discount2(self):
+        """Aplica el descuento global 2 escrito en la cabecera."""
+        return self._margin_apply_global_discount_block(2)
+
+    def _margin_remove_global_discount(self):
+        """Quita el descuento global 1 conservando el descuento global 2."""
+        return self._margin_remove_global_discount_block(1)
+
+    def _margin_remove_global_discount2(self):
+        """Quita el descuento global 2 conservando el descuento global 1."""
+        return self._margin_remove_global_discount_block(2)
+
     def action_apply_global_discount(self):
-        """Botón: aplica el descuento global escrito en la cabecera."""
+        """Botón: aplica el descuento global 1 escrito en la cabecera."""
         self.ensure_one()
         count = self._margin_apply_global_discount()
         return self._margin_notify(
@@ -352,8 +590,19 @@ class ProductCustomMarginMixin(models.AbstractModel):
             )
         )
 
+    def action_apply_global_discount2(self):
+        """Botón: aplica el descuento global 2 escrito en la cabecera."""
+        self.ensure_one()
+        count = self._margin_apply_global_discount2()
+        return self._margin_notify(
+            _(
+                "Descuento global 2 aplicado en %(count)s línea(s) de producto.",
+                count=count,
+            )
+        )
+
     def action_remove_global_discount(self):
-        """Botón: quita el descuento global y restaura el descuento original."""
+        """Botón: quita el descuento global 1 y restaura el descuento original."""
         self.ensure_one()
         count = self._margin_remove_global_discount()
         return self._margin_notify(
@@ -364,15 +613,32 @@ class ProductCustomMarginMixin(models.AbstractModel):
             )
         )
 
+    def action_remove_global_discount2(self):
+        """Botón: quita el descuento global 2 conservando el descuento global 1."""
+        self.ensure_one()
+        count = self._margin_remove_global_discount2()
+        return self._margin_notify(
+            _(
+                "Descuento global 2 quitado en %(count)s línea(s) de producto.",
+                count=count,
+            )
+        )
+
     def _margin_check_global_discount_pending(self):
-        """Bloquea confirmación/validación si hay un descuento global sin aplicar o pendiente."""
+        """Bloquea confirmación/validación si un descuento global está pendiente."""
         for record in self:
-            if record.margin_global_discount_is_pending:
+            for block in GLOBAL_DISCOUNT_BLOCKS:
+                pending_field = record._margin_global_discount_field(block, "is_pending")
+                if not record[pending_field]:
+                    continue
+                suffix = record._margin_global_discount_label(block)
                 raise UserError(
                     _(
-                        "El documento %(doc)s tiene un descuento global pendiente de aplicar. "
-                        "Pulse 'Aplicar descuento global' o 'Quitar descuento' antes de continuar.",
+                        "El documento %(doc)s tiene un descuento global%(suffix)s pendiente de "
+                        "aplicar. Pulse 'Aplicar descuento global%(suffix)s' o 'Quitar "
+                        "descuento%(suffix)s' antes de continuar.",
                         doc=record.display_name,
+                        suffix=suffix,
                     )
                 )
 
@@ -658,12 +924,47 @@ class ProductCustomMarginLineMixin(models.AbstractModel):
         "Permite recalcular y restaurar sin acumular descuentos.",
     )
     margin_global_discount_applied_percent = fields.Float(
-        string="Descuento global aplicado en la línea (%)",
+        string="Descuento global 1 aplicado en la línea (%)",
         digits=(16, 2),
         default=0.0,
         copy=True,
         readonly=True,
-        help="Porcentaje de descuento global aplicado a esta línea (0 si no tiene).",
+        help="Porcentaje del descuento global 1 aplicado en esta línea (0 si no tiene).",
+    )
+    margin_global_discount2_applied_percent = fields.Float(
+        string="Descuento global 2 aplicado en la línea (%)",
+        digits=(16, 2),
+        default=0.0,
+        copy=True,
+        readonly=True,
+        help="Porcentaje del descuento global 2 aplicado en esta línea (0 si no tiene), "
+        "calculado sobre el monto restante después del descuento global 1.",
+    )
+    margin_global_discount_base_cost_usd = fields.Float(
+        string="Costo original antes de descuentos globales (USD)",
+        digits=AMOUNT_DIGITS,
+        default=0.0,
+        copy=True,
+        readonly=True,
+        help="Costo unitario escrito en la línea antes de aplicar los descuentos globales. "
+        "Permite restaurar exactamente el valor ingresado al quitarlos.",
+    )
+    margin_global_discount_base_sale_price_usd = fields.Float(
+        string="Precio de venta original antes de descuentos globales",
+        digits=AMOUNT_DIGITS,
+        default=0.0,
+        copy=True,
+        readonly=True,
+        help="Precio de venta escrito en la línea antes de aplicar los descuentos globales. "
+        "Los descuentos globales no lo modifican y se restaura exactamente al quitarlos.",
+    )
+    margin_global_discount_base_saved = fields.Boolean(
+        string="Base original de descuentos globales guardada",
+        default=False,
+        copy=True,
+        readonly=True,
+        help="Campo técnico: indica que el costo y el precio de venta originales están "
+        "guardados para restaurarlos al quitar los descuentos globales.",
     )
 
     # ------------------------------------------------------------------
@@ -690,22 +991,45 @@ class ProductCustomMarginLineMixin(models.AbstractModel):
         return self.env["decimal.precision"].precision_get("Discount") or 2
 
     @api.model
-    def _margin_combine_discounts(self, original, global_percent):
-        """Combina descuento de línea y global de forma multiplicativa."""
+    def _margin_combine_discounts(self, original, global_percent, global2_percent=0.0):
+        """Combina descuento de línea y globales de forma multiplicativa.
+
+        Los descuentos sucesivos no se suman: ``40 % + 4 %`` equivalen a
+        ``1 - (1 - 0,40) * (1 - 0,04) = 42,4 %``.
+        """
         precision = self.env["decimal.precision"].precision_get("Discount") or 2
         original = max(original or 0.0, 0.0)
         global_percent = max(global_percent or 0.0, 0.0)
-        combined = 100.0 * (1.0 - (1.0 - original / 100.0) * (1.0 - global_percent / 100.0))
+        global2_percent = max(global2_percent or 0.0, 0.0)
+        factor = (
+            (1.0 - original / 100.0)
+            * (1.0 - global_percent / 100.0)
+            * (1.0 - global2_percent / 100.0)
+        )
+        combined = 100.0 * (1.0 - factor)
         return float_round(combined, precision_digits=precision)
 
+    def _margin_global_discount_g1_factor(self):
+        """Factor restante después del descuento global 1 aplicado en la línea."""
+        self.ensure_one()
+        applied = max(self.margin_global_discount_applied_percent or 0.0, 0.0)
+        return max(1.0 - applied / 100.0, 0.0)
+
+    def _margin_global_discount_combined_factor(self):
+        """Factor restante después de aplicar ambos descuentos globales."""
+        self.ensure_one()
+        applied2 = max(self.margin_global_discount2_applied_percent or 0.0, 0.0)
+        return self._margin_global_discount_g1_factor() * max(1.0 - applied2 / 100.0, 0.0)
+
     def _margin_global_discount_base(self):
-        """Calcula la base neta de la línea tras el descuento original y antes del global."""
+        """Calcula la base neta de la línea tras el descuento original y antes de los globales."""
         self.ensure_one()
         if self._margin_global_discount_applicable():
-            applied = self.margin_global_discount_applied_percent or 0.0
+            g1 = self.margin_global_discount_applied_percent or 0.0
+            g2 = self.margin_global_discount2_applied_percent or 0.0
             subtotal = self.price_subtotal or 0.0
-            factor = 1.0 - applied / 100.0
-            if applied > 0 and factor > 0:
+            factor = self._margin_global_discount_combined_factor()
+            if (g1 > 0 or g2 > 0) and factor > 0:
                 subtotal = subtotal / factor
             return subtotal
         return 0.0
@@ -714,48 +1038,147 @@ class ProductCustomMarginLineMixin(models.AbstractModel):
         """Indica si la línea es una línea de producto elegible (cada modelo lo concreta)."""
         return bool(self.product_id)
 
-    def _margin_apply_global_percent(self, global_percent):
-        """Aplica el descuento global a la línea conservando el descuento original."""
+    def _margin_global_discount_global_factor(self, global1_percent, global2_percent):
+        """Factor restante por aplicar los descuentos globales (sin el descuento de línea)."""
+        g1 = max(global1_percent or 0.0, 0.0)
+        g2 = max(global2_percent or 0.0, 0.0)
+        return max(1.0 - g1 / 100.0, 0.0) * max(1.0 - g2 / 100.0, 0.0)
+
+    def _margin_global_discount_get_base_values(self):
+        """Devuelve (costo_base, precio_venta_base) escritos antes de los globales.
+
+        Si la línea ya trae descuentos globales aplicados de una versión anterior
+        (sin base guardada), se reconstruye la base dividiendo por el factor global;
+        para registros nuevos se usa siempre el valor guardado explícitamente.
+        """
+        self.ensure_one()
+        if self.margin_global_discount_base_saved:
+            return (
+                self.margin_global_discount_base_cost_usd or 0.0,
+                self.margin_global_discount_base_sale_price_usd or 0.0,
+            )
+        old_g1 = self.margin_global_discount_applied_percent or 0.0
+        old_g2 = self.margin_global_discount2_applied_percent or 0.0
+        if old_g1 > 0 or old_g2 > 0:
+            factor = self._margin_global_discount_global_factor(old_g1, old_g2)
+            cost = self.margin_unit_cost_usd or 0.0
+            base_cost = cost / factor if factor > 0 else cost
+            return base_cost, self.margin_sale_price_usd or 0.0
+        return self.margin_unit_cost_usd or 0.0, self.margin_sale_price_usd or 0.0
+
+    def _margin_global_discount_adjusted_cost(self, cost):
+        """Costo ajustado por la brecha Binance/BCV para un costo unitario dado."""
+        self.ensure_one()
+        binance_rate, bcv_rate = self._margin_get_rates()
+        if not bcv_rate or bcv_rate <= 0:
+            return 0.0
+        return (cost or 0.0) * (binance_rate or 0.0) / bcv_rate
+
+    def _margin_write_global_discounts(
+        self,
+        global1_percent,
+        global2_percent,
+        original_override=None,
+        base_cost_override=None,
+        base_sale_override=None,
+    ):
+        """Materializa en la línea la combinación de original y ambos globales.
+
+        Guarda el costo y el precio de venta escritos antes de los descuentos
+        globales y los usa como base: aplicar o quitar los descuentos no reemplaza
+        esos valores por el resultado de una fórmula. Al quitar el último descuento
+        global se restauran exactamente el costo y el precio de venta originales.
+        """
         precision = self._margin_global_discount_precision()
         for line in self:
-            applied = line.margin_global_discount_applied_percent or 0.0
-            if applied > 0:
+            g1 = float_round(max(global1_percent or 0.0, 0.0), precision_digits=precision)
+            g2 = float_round(max(global2_percent or 0.0, 0.0), precision_digits=precision)
+            old_g1 = line.margin_global_discount_applied_percent or 0.0
+            old_g2 = line.margin_global_discount2_applied_percent or 0.0
+            has_old_global = old_g1 > 0 or old_g2 > 0
+            has_new_global = g1 > 0 or g2 > 0
+            if original_override is not None:
+                original = original_override
+            elif has_old_global:
                 original = line.margin_global_discount_original or 0.0
             else:
                 original = line.discount or 0.0
             original = float_round(original, precision_digits=precision)
-            global_percent = float_round(global_percent or 0.0, precision_digits=precision)
-            combined = line._margin_combine_discounts(original, global_percent)
+            base_cost, base_sale = line._margin_global_discount_get_base_values()
+            if base_cost_override is not None:
+                base_cost = base_cost_override
+            if base_sale_override is not None:
+                base_sale = base_sale_override
+            combined = line._margin_combine_discounts(original, g1, g2)
+            global_factor = line._margin_global_discount_global_factor(g1, g2)
+            if has_new_global:
+                cost = base_cost * global_factor
+                sale = base_sale
+                save_base = True
+                stored_base_cost = base_cost
+                stored_base_sale = base_sale
+            else:
+                cost = base_cost
+                sale = base_sale
+                save_base = False
+                stored_base_cost = 0.0
+                stored_base_sale = 0.0
+            gain = line._margin_gain_from_sale(
+                sale, line._margin_global_discount_adjusted_cost(cost)
+            )
+            tax_percent = line.margin_tax_percent or 0.0
+            tax_amount = line._margin_round(sale * tax_percent / 100.0)
+            final_price = line._margin_round(sale + tax_amount)
             line.with_context(**{CTX_GLOBAL_SYNC: True}).write(
                 {
                     "discount": combined,
                     "margin_global_discount_original": original,
-                    "margin_global_discount_applied_percent": global_percent,
+                    "margin_global_discount_applied_percent": g1,
+                    "margin_global_discount2_applied_percent": g2,
+                    "margin_unit_cost_usd": cost,
+                    "margin_sale_price_usd": sale,
+                    "margin_gain_percent": gain,
+                    "margin_tax_percent": tax_percent,
+                    "margin_tax_amount_usd": tax_amount,
+                    "margin_final_price_usd": final_price,
+                    "margin_global_discount_base_cost_usd": stored_base_cost,
+                    "margin_global_discount_base_sale_price_usd": stored_base_sale,
+                    "margin_global_discount_base_saved": save_base,
                 }
             )
 
-    def _margin_restore_global_discount(self):
-        """Restaura el descuento original de la línea y quita la marca de global."""
-        precision = self._margin_global_discount_precision()
+    def _margin_apply_global_percent(self, global_percent, block=1):
+        """Aplica un porcentaje global al bloque indicado conservando el otro bloque."""
         for line in self:
-            if (line.margin_global_discount_applied_percent or 0.0) <= 0:
+            if block == 1:
+                g1 = global_percent
+                g2 = line.margin_global_discount2_applied_percent or 0.0
+            else:
+                g1 = line.margin_global_discount_applied_percent or 0.0
+                g2 = global_percent
+            line._margin_write_global_discounts(g1, g2)
+
+    def _margin_restore_global_discount(self, block=1):
+        """Quita el bloque global indicado de la línea conservando el otro bloque."""
+        for line in self:
+            if block == 1:
+                g1 = 0.0
+                g2 = line.margin_global_discount2_applied_percent or 0.0
+                should_write = (line.margin_global_discount_applied_percent or 0.0) > 0
+            else:
+                g1 = line.margin_global_discount_applied_percent or 0.0
+                g2 = 0.0
+                should_write = (line.margin_global_discount2_applied_percent or 0.0) > 0
+            if not should_write and not (g1 > 0 or g2 > 0):
                 continue
-            original = float_round(
-                line.margin_global_discount_original or 0.0, precision_digits=precision
-            )
-            line.with_context(**{CTX_GLOBAL_SYNC: True}).write(
-                {
-                    "discount": original,
-                    "margin_global_discount_applied_percent": 0.0,
-                }
-            )
+            line._margin_write_global_discounts(g1, g2)
 
     def _margin_reapply_global_discount_if_needed(self, vals):
-        """Reaplica el global si otro proceso o el usuario reescribió el descuento de línea.
+        """Reaplica los globales si otro proceso o el usuario reescribió el descuento de línea.
 
         Odoo puede recalcular el descuento de línea al cambiar producto, cantidad o
-        proveedor. Si la línea tiene un descuento global aplicado, el nuevo valor se
-        toma como descuento original y se vuelve a combinar con el global.
+        proveedor. Si la línea tiene algún descuento global aplicado, el nuevo valor se
+        toma como descuento original y se vuelve a combinar con ambos globales.
         """
         recalc_fields = {
             "discount",
@@ -771,20 +1194,21 @@ class ProductCustomMarginLineMixin(models.AbstractModel):
             return
         precision = self._margin_global_discount_precision()
         for line in self:
-            applied = line.margin_global_discount_applied_percent or 0.0
-            if applied <= 0:
+            g1 = line.margin_global_discount_applied_percent or 0.0
+            g2 = line.margin_global_discount2_applied_percent or 0.0
+            if g1 <= 0 and g2 <= 0:
                 continue
             original = line.margin_global_discount_original or 0.0
-            expected = line._margin_combine_discounts(original, applied)
+            expected = line._margin_combine_discounts(original, g1, g2)
             if float_compare(line.discount or 0.0, expected, precision_digits=precision) == 0:
                 continue
             new_original = float_round(line.discount or 0.0, precision_digits=precision)
-            combined = line._margin_combine_discounts(new_original, applied)
-            line.with_context(**{CTX_GLOBAL_SYNC: True}).write(
-                {
-                    "discount": combined,
-                    "margin_global_discount_original": new_original,
-                }
+            new_base_cost = line._get_margin_default_cost_usd()
+            line._margin_write_global_discounts(
+                g1,
+                g2,
+                original_override=new_original,
+                base_cost_override=new_base_cost,
             )
 
     def _get_margin_default_tax_percent(self):
@@ -810,6 +1234,83 @@ class ProductCustomMarginLineMixin(models.AbstractModel):
         if product and "margin_percent" in product._fields:
             return product.margin_percent or 0.0
         return 0.0
+
+    def _get_margin_purchase_taxes_for_percent(self):
+        """Devuelve los impuestos de compra que corresponden al IVA (%) de la línea.
+
+        Un IVA 0 % deja la línea sin impuesto de compra (total sin IVA). Para una
+        tasa mayor busca el impuesto de compra porcentual de la compañía con la
+        misma tasa; si no existe conserva los impuestos actuales para no dejar un
+        total inconsistente.
+        """
+        self.ensure_one()
+        company = self._margin_get_company()
+        if not company:
+            return self.tax_ids
+        rate = float_round(max(self.margin_tax_percent or 0.0, 0.0), precision_digits=2)
+        current_taxes = self.tax_ids
+        if rate <= 1e-6:
+            return self.env["account.tax"]
+        Tax = self.env["account.tax"].with_company(company).sudo()
+        candidates = Tax.search(
+            [
+                ("company_id", "=", company.id),
+                ("type_tax_use", "=", "purchase"),
+                ("amount_type", "=", "percent"),
+                ("active", "=", True),
+            ],
+            order="id",
+        )
+        matches = candidates.filtered(lambda tax: abs((tax.amount or 0.0) - rate) < 0.005)
+        preferred = matches & current_taxes
+        if preferred:
+            return preferred.with_env(self.env)
+        product = self.product_id
+        if product:
+            product_taxes = product.supplier_taxes_id.filtered(
+                lambda tax: tax.company_id == company
+            )
+            preferred = matches & product_taxes
+            if preferred:
+                return preferred.with_env(self.env)
+        for tax in matches:
+            if not tax.price_include:
+                return tax.with_env(self.env)
+        if matches:
+            return matches[:1].with_env(self.env)
+        return current_taxes
+
+    def _margin_sync_purchase_taxes_from_tax_percent(self):
+        """Alinea los impuestos de compra de la línea con el IVA (%) escrito."""
+        for line in self:
+            if not line.product_id or not line._margin_global_discount_applicable():
+                continue
+            taxes = line._get_margin_purchase_taxes_for_percent()
+            if taxes != line.tax_ids:
+                line.tax_ids = taxes
+
+    def _margin_create_should_sync_purchase_taxes(self, vals):
+        """Indica si el IVA (%) escrito debe sincronizar impuestos al crear la línea.
+
+        Odoo agrega automáticamente ``tax_ids`` al crear líneas desde la orden de
+        compra, por eso se sincroniza aunque venga en ``vals``. Si el llamador
+        dejó ``tax_ids`` vacío explícitamente (por ejemplo al limpiar Impuestos en
+        el formulario), se respeta esa decisión.
+        """
+        if "tax_ids" not in vals:
+            return True
+        value = vals.get("tax_ids")
+        if not value:
+            return False
+        if isinstance(value, (list, tuple)):
+            for command in value:
+                if not isinstance(command, (list, tuple)) or not command:
+                    continue
+                if command[0] == Command.CLEAR:
+                    return False
+                if command[0] == Command.SET and len(command) > 2 and not command[2]:
+                    return False
+        return True
 
     # ------------------------------------------------------------------
     # Cálculos
@@ -990,8 +1491,52 @@ class ProductCustomMarginLineMixin(models.AbstractModel):
         elif "margin_tax_percent" in explicit:
             self._margin_recalc_from_tax_percent()
 
+    def _margin_refresh_global_discount_base(self):
+        """Actualiza la base original si el usuario editó costo o precio con globales.
+
+        Mientras hay descuentos globales aplicados, el costo mostrado ya está
+        rebajado y el precio de venta no cambia; si el usuario edita alguno, la
+        base guardada se recalcula para que al quitar los globales se restaure lo
+        último escrito en el formulario.
+        """
+        for line in self:
+            g1 = line.margin_global_discount_applied_percent or 0.0
+            g2 = line.margin_global_discount2_applied_percent or 0.0
+            if g1 <= 0 and g2 <= 0:
+                continue
+            factor = line._margin_global_discount_global_factor(g1, g2)
+            cost = line.margin_unit_cost_usd or 0.0
+            base_cost = cost / factor if factor > 0 else cost
+            base_sale = line.margin_sale_price_usd or 0.0
+            if (
+                line.margin_global_discount_base_saved
+                and float_compare(
+                    base_cost,
+                    line.margin_global_discount_base_cost_usd or 0.0,
+                    precision_digits=6,
+                )
+                == 0
+                and float_compare(
+                    base_sale,
+                    line.margin_global_discount_base_sale_price_usd or 0.0,
+                    precision_digits=6,
+                )
+                == 0
+            ):
+                continue
+            line.with_context(**{CTX_GLOBAL_SYNC: True}).write(
+                {
+                    "margin_global_discount_base_cost_usd": base_cost,
+                    "margin_global_discount_base_sale_price_usd": base_sale,
+                    "margin_global_discount_base_saved": True,
+                }
+            )
+
     def _margin_after_write(self, vals, trigger_fields, product_changed):
         """Recalcula una línea existente tras cambiar precio, producto o márgenes."""
+        if self.env.context.get(CTX_GLOBAL_SYNC):
+            # Las escrituras de descuentos globales ya traen todos los campos calculados.
+            return
         explicit = MARGIN_LINE_FIELDS & set(vals)
         changed_fields = set(vals)
         has_trigger = bool(trigger_fields & changed_fields)
@@ -999,6 +1544,7 @@ class ProductCustomMarginLineMixin(models.AbstractModel):
             return
         if MARGIN_LINE_FIELDS.issubset(vals):
             # El formulario envía el conjunto completo ya coherente tras el onchange.
+            self._margin_refresh_global_discount_base()
             return
         discount_only = (
             "discount" in changed_fields
@@ -1009,6 +1555,7 @@ class ProductCustomMarginLineMixin(models.AbstractModel):
         for line in lines:
             line._margin_apply_write_defaults(vals, explicit, has_trigger, product_changed)
             line._margin_recalc_after_write(explicit, has_trigger, discount_only=discount_only)
+        self._margin_refresh_global_discount_base()
 
     # ------------------------------------------------------------------
     # Validaciones

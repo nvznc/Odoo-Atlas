@@ -17,6 +17,23 @@ Repositorio del proyecto Odoo Atlas.
 - `pos_preparation_display_atlas`: pantalla de preparación y estado público de pedidos
   para Odoo 19 Community. Ver el [README del addon](addons/pos_preparation_display_atlas/README.md)
   y la sección 11 de [CAMBIOS.md](CAMBIOS.md#11-módulo-pos-preparation-display-2026-10-23).
+- `product_catalog_ux`: mejoras de catálogo para Inventario, Compras y POS.
+  Agrega el campo calculado `price_with_tax` y muestra `Precio` y
+  `Precio con impuesto` en la vista previa (kanban) de productos de
+  `product.template` (compartida por Inventario, Compras y POS) y de
+  variantes `product.product`, sin tocar la descripción ni la línea
+  `A la mano`. En el POS, la búsqueda de productos divide la consulta en
+  palabras normalizadas y encuentra coincidencias en cualquier orden (por
+  ejemplo `shell 10w40`, `aceite 10w40` o `aceite sintetico` encuentran
+  `ACEITE SHELL HX7 10W40 SINTETICO 1L`). Además agrega en la barra superior
+  del POS el botón `Consulta de precio`, que abre un popup con búsqueda
+  flexible, precio sin IVA y con IVA, y botón `Agregar` para añadir el producto
+  al pedido actual. Versión `19.0.1.1.0`, desplegada en producción el
+  2026-12-26 con respaldo previo; ver el
+  [README del addon](addons/product_catalog_ux/README.md), la sección 44 de
+  [CAMBIOS.md](CAMBIOS.md#44-addon-product_catalog_ux-precio-con-impuesto-y-búsqueda-pos-flexible-2026-12-26)
+  y la sección 45 de
+  [CAMBIOS.md](CAMBIOS.md#45-botón-consulta-de-precio-en-el-pos-product_catalog_ux-1901110-2026-12-26).
 - `Atlas-box`: Aplicación escrita en C# para capturar las impresoras conectadas via usb y virtualizarlas como IP
 - `pos_kitchen_direct_print`: impresión directa de comandas y tickets del POS en
   impresoras locales/USB mediante jIotBox, sin IoT Box. Ver el
@@ -45,7 +62,22 @@ Repositorio del proyecto Odoo Atlas.
 - `product_custom_margin`: margen financiero del producto y cálculo por línea
   de compras/facturas (costo unitario, % de ganancia, precio de venta, IVA y
   precio final, todos editables); actualiza costo en Inventario, precio de venta
-  sin IVA e IVA excluido en Producto para el POS. Incluye descuento global de
-  compra (porcentaje o monto fijo) en órdenes y facturas de proveedor. Ver el
-  [README del addon](addons/product_custom_margin/README.md) y la sección 23 de
-  [CAMBIOS.md](CAMBIOS.md#23-ajuste-visual-del-bloque-de-descuento-global-2026-12-21).
+  sin IVA e IVA excluido en Producto para el POS. El costo unitario USD
+  sincroniza el precio de compra y recalcula Subtotal, IVA y Total general de la
+  OC y su factura; el IVA (%) de la línea sincroniza los impuestos de compra en
+  órdenes y facturas directas (IVA 0 deja la línea sin IVA). Incluye descuento
+  global de compra (porcentaje o monto fijo) y un segundo descuento global
+  multiplicativo (`40 % + 4 % = 42,4 %`, no `44 %`) en órdenes y facturas de
+  proveedor, aplicable y reversible por separado.
+  Ver el [README del addon](addons/product_custom_margin/README.md) y la sección
+  38 de
+  [CAMBIOS.md](CAMBIOS.md#38-sincronización-de-costo-unitario-y-iva-de-compra-con-totales-de-oc-y-factura-2026-12-23).
+  Versiones `19.0.8.0.0` (segundo descuento global, sección 41) y `19.0.9.0.0`
+  (restauración exacta del costo y precio de venta escritos, más prueba de
+  `P00059` con `40 + 4 = 42,4 %` → `232,51`; sección 42) desplegadas en
+  producción el 2026-12-25 con respaldo previo. La versión `19.0.9.0.1`
+  (sección 43) evita el encabezado repetido en Solicitud de cotización y Orden
+  de compra cuando el almacén comparte contacto o dirección con la compañía. La versión `19.0.7.0.0` se desplegó el 2026-12-24 (sección 39), y la
+  OC `P00054` fue verificada contra la factura física del proveedor y coincide
+  en líneas y totales (`218,46 / 33,94 / 252,40`), sin cambios de código; ver
+  sección 40 de [CAMBIOS.md](CAMBIOS.md).

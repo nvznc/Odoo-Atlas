@@ -43,6 +43,7 @@ class PurchaseOrder(models.Model):
         "order_line.price_subtotal",
         "order_line.discount",
         "order_line.margin_global_discount_applied_percent",
+        "order_line.margin_global_discount2_applied_percent",
         "order_line.display_type",
         "order_line.product_id",
         "order_line.is_downpayment",
@@ -58,6 +59,7 @@ class PurchaseOrder(models.Model):
         "margin_global_discount_applied_value",
         "order_line.price_subtotal",
         "order_line.margin_global_discount_applied_percent",
+        "order_line.margin_global_discount2_applied_percent",
         "order_line.display_type",
         "order_line.product_id",
         "order_line.is_downpayment",
@@ -65,6 +67,37 @@ class PurchaseOrder(models.Model):
     def _compute_margin_global_discount_is_pending(self):
         """Recalcula si el descuento global quedó pendiente de aplicar."""
         return super()._compute_margin_global_discount_is_pending()
+
+    @api.depends(
+        "margin_global_discount2_type",
+        "margin_global_discount2_value",
+        "order_line.price_subtotal",
+        "order_line.discount",
+        "order_line.margin_global_discount_applied_percent",
+        "order_line.margin_global_discount2_applied_percent",
+        "order_line.display_type",
+        "order_line.product_id",
+        "order_line.is_downpayment",
+    )
+    def _compute_margin_global_discount2_amount(self):
+        """Recalcula el monto estimado del segundo descuento global."""
+        return super()._compute_margin_global_discount2_amount()
+
+    @api.depends(
+        "margin_global_discount2_type",
+        "margin_global_discount2_value",
+        "margin_global_discount2_applied_type",
+        "margin_global_discount2_applied_value",
+        "order_line.price_subtotal",
+        "order_line.margin_global_discount_applied_percent",
+        "order_line.margin_global_discount2_applied_percent",
+        "order_line.display_type",
+        "order_line.product_id",
+        "order_line.is_downpayment",
+    )
+    def _compute_margin_global_discount2_is_pending(self):
+        """Recalcula si el segundo descuento global quedó pendiente de aplicar."""
+        return super()._compute_margin_global_discount2_is_pending()
 
     def _margin_get_cost_entries(self):
         """Devuelve los valores de margen de cada línea de producto."""
@@ -130,14 +163,17 @@ class PurchaseOrder(models.Model):
         return result
 
     def _prepare_supplier_info(self, partner, line, price, currency):
-        """No guarda el descuento combinado del global como descuento del proveedor."""
+        """No guarda el descuento combinado de los globales como descuento del proveedor."""
         vals = super()._prepare_supplier_info(partner, line, price, currency)
-        if (line.margin_global_discount_applied_percent or 0.0) > 0:
+        if (
+            (line.margin_global_discount_applied_percent or 0.0) > 0
+            or (line.margin_global_discount2_applied_percent or 0.0) > 0
+        ):
             vals["discount"] = line.margin_global_discount_original
         return vals
 
     def _prepare_invoice(self):
-        """Hereda las tasas y el descuento global de la orden a la factura."""
+        """Hereda las tasas y ambos descuentos globales de la orden a la factura."""
         invoice_vals = super()._prepare_invoice()
         invoice_vals.update(
             {
@@ -150,6 +186,15 @@ class PurchaseOrder(models.Model):
                 "margin_global_discount_applied_type": self.margin_global_discount_applied_type,
                 "margin_global_discount_applied_value": self.margin_global_discount_applied_value,
                 "margin_global_discount_reason": self.margin_global_discount_reason,
+                "margin_global_discount2_type": self.margin_global_discount2_type,
+                "margin_global_discount2_value": self.margin_global_discount2_value,
+                "margin_global_discount2_applied_type": (
+                    self.margin_global_discount2_applied_type
+                ),
+                "margin_global_discount2_applied_value": (
+                    self.margin_global_discount2_applied_value
+                ),
+                "margin_global_discount2_reason": self.margin_global_discount2_reason,
             }
         )
         return invoice_vals

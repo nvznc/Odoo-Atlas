@@ -23,3 +23,7 @@ htmlcov/
 *.log
 
 addons/pos_bcv_multi_currency_oldd/
+
+# Artefactos locales del puente fiscal (configuración y binario compilado)
+addons/pos_ve_fiscal/connector/config.json
+addons/pos_ve_fiscal/connector/PosVeFiscalBridge.exe
