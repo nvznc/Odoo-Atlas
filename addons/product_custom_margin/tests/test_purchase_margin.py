@@ -2205,9 +2205,7 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
             ],
         )
         line_a, line_b = order.order_line
-        order.write(
-            {"margin_global_discount_type": "amount", "margin_global_discount_value": 40.0}
-        )
+        order.write({"margin_global_discount_type": "amount", "margin_global_discount_value": 40.0})
         self.assertAlmostEqual(order.margin_global_discount_amount, 40.0, places=2)
         order.action_apply_global_discount()
         self.assertAlmostEqual(line_a.discount, 13.33, places=2)
@@ -2250,9 +2248,7 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
         self.assertAlmostEqual(order.amount_untaxed, 288.0, delta=0.06)
 
         # Reaplicar el global 1 redistribuye el monto fijo del global 2 sobre la nueva base.
-        order.write(
-            {"margin_global_discount_type": "amount", "margin_global_discount_value": 40.0}
-        )
+        order.write({"margin_global_discount_type": "amount", "margin_global_discount_value": 40.0})
         order.action_apply_global_discount()
         total_discount = sum(
             line.price_unit * line.product_qty * line.discount / 100.0 for line in order.order_line
@@ -2573,9 +2569,7 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
         )
         self.assertIn("Descuento global 2", po_template.arch)
         self.assertIn("margin_global_discount2_applied_value", po_template.arch)
-        bill_template = self.env.ref(
-            "product_custom_margin.report_invoice_document_custom_margin"
-        )
+        bill_template = self.env.ref("product_custom_margin.report_invoice_document_custom_margin")
         self.assertIn("Descuento global 2", bill_template.arch)
         self.assertIn("margin_global_discount2_applied_value", bill_template.arch)
 
@@ -2726,7 +2720,9 @@ class TestPurchaseCustomMargin(PurchaseTestCommon):
         bill_line = bill.invoice_line_ids
         self.assertTrue(bill_line.margin_global_discount_base_saved)
         self.assertAlmostEqual(bill_line.margin_global_discount_base_cost_usd, 80.0, places=4)
-        self.assertAlmostEqual(bill_line.margin_global_discount_base_sale_price_usd, 150.0, places=2)
+        self.assertAlmostEqual(
+            bill_line.margin_global_discount_base_sale_price_usd, 150.0, places=2
+        )
         self.assertAlmostEqual(bill_line.discount, 42.4, places=2)
         bill.action_remove_global_discount2()
         self.assertAlmostEqual(bill_line.discount, 40.0, places=2)

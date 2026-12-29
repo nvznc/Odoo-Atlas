@@ -165,10 +165,9 @@ class PurchaseOrder(models.Model):
     def _prepare_supplier_info(self, partner, line, price, currency):
         """No guarda el descuento combinado de los globales como descuento del proveedor."""
         vals = super()._prepare_supplier_info(partner, line, price, currency)
-        if (
-            (line.margin_global_discount_applied_percent or 0.0) > 0
-            or (line.margin_global_discount2_applied_percent or 0.0) > 0
-        ):
+        if (line.margin_global_discount_applied_percent or 0.0) > 0 or (
+            line.margin_global_discount2_applied_percent or 0.0
+        ) > 0:
             vals["discount"] = line.margin_global_discount_original
         return vals
 
@@ -188,9 +187,7 @@ class PurchaseOrder(models.Model):
                 "margin_global_discount_reason": self.margin_global_discount_reason,
                 "margin_global_discount2_type": self.margin_global_discount2_type,
                 "margin_global_discount2_value": self.margin_global_discount2_value,
-                "margin_global_discount2_applied_type": (
-                    self.margin_global_discount2_applied_type
-                ),
+                "margin_global_discount2_applied_type": (self.margin_global_discount2_applied_type),
                 "margin_global_discount2_applied_value": (
                     self.margin_global_discount2_applied_value
                 ),

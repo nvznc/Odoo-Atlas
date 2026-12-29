@@ -53,7 +53,9 @@ class TestProductCatalogUx(TransactionCase):
 
     def test_price_with_tax_exempt_and_without_tax(self):
         product_exempt = self._create_product("Producto exento", 12.0, self.tax_exempt)
-        product_no_tax = self._create_product("Producto sin impuesto", 12.0, self.env["account.tax"])
+        product_no_tax = self._create_product(
+            "Producto sin impuesto", 12.0, self.env["account.tax"]
+        )
         self.assertAlmostEqual(product_exempt.price_with_tax, 12.0, places=2)
         self.assertAlmostEqual(product_no_tax.price_with_tax, 12.0, places=2)
 

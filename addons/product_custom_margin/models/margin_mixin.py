@@ -445,6 +445,31 @@ class ProductCustomMarginMixin(models.AbstractModel):
                 _("No hay líneas de producto con importe mayor a cero para aplicar el descuento.")
             )
         total_base = sum(bases.values())
+        self._margin_validate_global_discount_value(label, dtype, value, total_base, block)
+        percents = self._margin_gd_percents_from_bases(lines, bases, value, dtype)
+        g1_field = GLOBAL_DISCOUNT_LINE_FIELD[1]
+        g2_field = GLOBAL_DISCOUNT_LINE_FIELD[2]
+        g1_map = {line.id: line[g1_field] or 0.0 for line in lines}
+        g2_map = {line.id: line[g2_field] or 0.0 for line in lines}
+        if block == 1:
+            g1_map = percents
+            g2_map = self._margin_redistribute_global_discount2(lines, bases, g1_map, g2_map)
+        else:
+            g2_map = percents
+        for line in lines:
+            line._margin_write_global_discounts(g1_map[line.id], g2_map[line.id])
+        self.write(
+            {
+                type_field: dtype,
+                value_field: value,
+                applied_type_field: dtype,
+                applied_value_field: value,
+            }
+        )
+        return len(lines)
+
+    def _margin_validate_global_discount_value(self, label, dtype, value, total_base, block):
+        """Valida el porcentaje o monto fijo del descuento global antes de aplicarlo."""
         if dtype == "percent":
             if value >= 100:
                 raise UserError(
@@ -464,53 +489,32 @@ class ProductCustomMarginMixin(models.AbstractModel):
                 )
             )
         self._margin_check_global_discount_limit(value, total_base, block=block)
-        percents = self._margin_gd_percents_from_bases(lines, bases, value, dtype)
-        g1_field = GLOBAL_DISCOUNT_LINE_FIELD[1]
-        g2_field = GLOBAL_DISCOUNT_LINE_FIELD[2]
-        g1_map = {line.id: line[g1_field] or 0.0 for line in lines}
-        g2_map = {line.id: line[g2_field] or 0.0 for line in lines}
-        if block == 1:
-            g1_map = percents
-            # Si el descuento 2 está aplicado como monto fijo, se redistribuye
-            # sobre la nueva base restante para conservar su importe.
-            applied2_value = self.margin_global_discount2_applied_value or 0.0
-            if applied2_value > 0 and self.margin_global_discount2_applied_type == "amount":
-                bases2 = {
-                    line.id: bases[line.id] * (1.0 - g1_map[line.id] / 100.0) for line in lines
-                }
-                total2 = sum(bases2.values())
-                if applied2_value >= total2:
-                    raise UserError(
-                        _(
-                            "El descuento global 2 de monto fijo (%(value)s) supera la base "
-                            "restante (%(base)s) después del descuento global 1. Ajuste o quite "
-                            "el descuento global 2 antes de aplicar el descuento global 1.",
-                            value=applied2_value,
-                            base=total2,
-                        )
-                    )
-                g2_map = self._margin_gd_percents_from_bases(
-                    lines, bases2, applied2_value, "amount"
+
+    def _margin_redistribute_global_discount2(self, lines, bases, g1_map, g2_map):
+        """Redistribuye el descuento global 2 fijo sobre la nueva base del global 1."""
+        # Si el descuento 2 está aplicado como monto fijo, se redistribuye
+        # sobre la nueva base restante para conservar su importe.
+        applied2_value = self.margin_global_discount2_applied_value or 0.0
+        if applied2_value <= 0 or self.margin_global_discount2_applied_type != "amount":
+            return g2_map
+        bases2 = {line.id: bases[line.id] * (1.0 - g1_map[line.id] / 100.0) for line in lines}
+        total2 = sum(bases2.values())
+        if applied2_value >= total2:
+            raise UserError(
+                _(
+                    "El descuento global 2 de monto fijo (%(value)s) supera la base "
+                    "restante (%(base)s) después del descuento global 1. Ajuste o quite "
+                    "el descuento global 2 antes de aplicar el descuento global 1.",
+                    value=applied2_value,
+                    base=total2,
                 )
-        else:
-            g2_map = percents
-        for line in lines:
-            line._margin_write_global_discounts(g1_map[line.id], g2_map[line.id])
-        self.write(
-            {
-                type_field: dtype,
-                value_field: value,
-                applied_type_field: dtype,
-                applied_value_field: value,
-            }
-        )
-        return len(lines)
+            )
+        return self._margin_gd_percents_from_bases(lines, bases2, applied2_value, "amount")
 
     def _margin_remove_global_discount_block(self, block):
         """Quita un bloque global conservando el otro descuento global aplicado."""
         self.ensure_one()
         self._margin_check_global_discount_editable()
-        label = self._margin_global_discount_label(block)
         value_field = self._margin_global_discount_field(block, "value")
         applied_type_field = self._margin_global_discount_field(block, "applied_type")
         applied_value_field = self._margin_global_discount_field(block, "applied_value")

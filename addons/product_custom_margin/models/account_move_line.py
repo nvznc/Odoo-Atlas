@@ -202,9 +202,11 @@ class AccountMoveLine(models.Model):
             and not self.env.context.get(CTX_GLOBAL_SYNC)
         ):
             for line in self.filtered(
-                lambda l: l.product_id
-                and l.display_type == "product"
-                and l.move_id.move_type == "in_invoice"
+                lambda rec: (
+                    rec.product_id
+                    and rec.display_type == "product"
+                    and rec.move_id.move_type == "in_invoice"
+                )
             ):
                 taxes = line._get_margin_purchase_taxes_for_percent()
                 if taxes != line.tax_ids:

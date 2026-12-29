@@ -294,15 +294,20 @@ class PurchaseOrderLine(models.Model):
         if not self.env.context.get(CTX_GLOBAL_SYNC):
             self._margin_reapply_global_discount_if_needed(vals)
         self._margin_after_write(vals, TRIGGER_FIELDS, product_changed)
-        if (
+        self._margin_sync_purchase_taxes_from_write(vals)
+        return res
+
+    def _margin_sync_purchase_taxes_from_write(self, vals):
+        """Sincroniza los impuestos de compra al escribir IVA en la línea."""
+        if not (
             ("margin_tax_percent" in vals or "margin_tax_amount_usd" in vals)
             and "tax_ids" not in vals
             and not self.env.context.get(CTX_GLOBAL_SYNC)
         ):
-            for line in self.filtered(lambda l: l.product_id and not l.display_type):
-                taxes = line._get_margin_purchase_taxes_for_percent()
-                if taxes != line.tax_ids:
-                    line.with_context(**{CTX_LINE_SYNC: True}).write(
-                        {"tax_ids": [Command.set(taxes.ids)]}
-                    )
-        return res
+            return
+        for line in self.filtered(lambda rec: rec.product_id and not rec.display_type):
+            taxes = line._get_margin_purchase_taxes_for_percent()
+            if taxes != line.tax_ids:
+                line.with_context(**{CTX_LINE_SYNC: True}).write(
+                    {"tax_ids": [Command.set(taxes.ids)]}
+                )

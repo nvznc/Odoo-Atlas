@@ -2,6 +2,8 @@ from odoo import api, fields, models
 
 
 class ProductProduct(models.Model):
+    """Agrega el precio con los impuestos de venta al producto."""
+
     _inherit = "product.product"
 
     price_with_tax = fields.Float(
